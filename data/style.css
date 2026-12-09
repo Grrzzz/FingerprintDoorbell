@@ -1560,6 +1560,19 @@ dialog::backdrop { background: rgba(5, 8, 16, .55); backdrop-filter: blur(3px); 
   min-width: 72px;
 }
 
+.cfg .cfg-ctl input[type='range'] {
+  flex: 1 1 200px;
+  min-width: 140px;
+  max-width: 300px;
+  accent-color: var(--primary);
+}
+
+.cfg .cfg-value {
+  min-width: 64px;
+  font-weight: 600;
+  color: var(--text-main);
+}
+
 .cfg .cfg-ctl input[type='number'].cfg-num-sm {
   width: 64px;
   min-width: 55px;

@@ -1188,7 +1188,7 @@
       Array.prototype.forEach.call(box.children, function (b) { var hit = parseInt(b.getAttribute('data-v'), 10) === cur; b.classList.toggle(box.classList.contains('cfg-opt-cards') ? 'cfg-on' : 'on', hit); b.setAttribute('aria-pressed', hit ? 'true' : 'false'); });
     });
     LED_SLOTS.forEach(function (slot) { paintDisc($('prev' + slot.id), cfg[slot.color], cfg[slot.seq]); });
-    if (!$('ringDuration').value) $('ringDuration').value = cfg.ringDuration; // later changes belong to the user until saved or discarded
+    if (!ringTouched) setRing(cfg.ringDuration); // later changes belong to the user until saved or discarded
   }
 
   // ---------- connectivity form ----------
@@ -1436,8 +1436,13 @@
   function networkDirty() { return fieldsDirty(NET_FIELDS); }
   function settingsDirty() { return fieldsDirty(FIELDS) || networkDirty(); }
 
+  // the slider moves in steps of 25 ms, a stored value in between would look changed without the user touching it
+  var ringTouched = false;
+  function showRing() { $('ringDurationOut').textContent = $('ringDuration').value + ' ms'; }
+  function setRing(v) { $('ringDuration').value = v; ringTouched = false; showRing(); }
+
   function ringDirty() {
-    if (!cfg) return false;
+    if (!cfg || !ringTouched) return false;
     var d = parseInt($('ringDuration').value, 10);
     return !isNaN(d) && d !== cfg.ringDuration;
   }
@@ -1474,7 +1479,7 @@
     ringSaved.then(function () {
       if (!sd) {
         toast('Saved');
-        return Promise.all([getJson('/api/settings').then(function (c) { cfg = c; fillForm(); $('ringDuration').value = cfg.ringDuration; renderLed(); }), loadStatus()]);
+        return Promise.all([getJson('/api/settings').then(function (c) { cfg = c; fillForm(); setRing(cfg.ringDuration); renderLed(); }), loadStatus()]);
       }
       var n = new URLSearchParams();
       if (nd) {
@@ -1593,8 +1598,8 @@
     ['ip', 'subnet', 'gateway', 'dns'].forEach(function (id) { ipMask($(id)); });
     $('btnOpenScan').onclick = function () { $('dlgScan').showModal(); };
     $('btnRunScan').onclick = runScan;
-    $('ringDuration').addEventListener('input', function () { updateSaveBar(); });
-    $('btnDiscard').onclick = function () { fillForm(); $('ringDuration').value = cfg.ringDuration; updateSaveBar(); };
+    $('ringDuration').addEventListener('input', function () { ringTouched = true; showRing(); updateSaveBar(); });
+    $('btnDiscard').onclick = function () { fillForm(); setRing(cfg.ringDuration); updateSaveBar(); };
     $('btnSaveAll').onclick = saveAll;
     ['btnShowPw', 'btnShowWifiPw'].forEach(function (id) {
       $(id).onclick = function () {

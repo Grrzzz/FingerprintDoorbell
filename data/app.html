@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <link rel="icon" id="favicon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='19' fill='%235b6cff'/%3E%3C/svg%3E">
   <script>(function(){var m="auto";try{m=localStorage.getItem("theme")||"auto";}catch(e){}var d=m==="dark"||(m!=="light"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.add(d?"dark":"light");})();</script>
-  <link rel="stylesheet" href="/style.css?v=92">
+  <link rel="stylesheet" href="/style.css?v=94">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -365,7 +365,7 @@
 <div class="card cfg-card">
           <div class="card-header"><span class="cfg-card-title">Hardware gong</span></div>
           <div class="card-body cfg-body">
-            <div class="cfg-row cfg-l0"><div class="cfg-label"><label for="ringDuration">Ring duration</label></div><div class="cfg-ctl"><input id="ringDuration" class="cfg-num" type="number" min="50" max="5000" step="25" placeholder="275" required><span class="cfg-unit">ms</span><p class="cfg-hint">Duration of the gong signal (default 275 ms).</p></div></div>
+            <div class="cfg-row cfg-l0"><div class="cfg-label"><label for="ringDuration">Ring duration</label></div><div class="cfg-ctl"><input id="ringDuration" class="cfg-range" type="range" min="50" max="5000" step="25" value="275"><span class="cfg-unit cfg-value" id="ringDurationOut">275 ms</span><p class="cfg-hint">Duration of the gong signal (default 275 ms).</p></div></div>
           </div>
         </div>
 <div class="card cfg-card">
@@ -508,6 +508,6 @@
 <div id="toast"></div>
 <div class="overlay" id="overlay" hidden><div><div class="spinner"></div><h2 id="ovTitle">Restarting&hellip;</h2><p id="ovText">The page reloads automatically.</p><div class="ov-bar" id="ovBarWrap" hidden><i id="ovBar"></i></div></div></div>
 
-<script src="/app.js?v=92"></script>
+<script src="/app.js?v=94"></script>
 </body>
 </html>
