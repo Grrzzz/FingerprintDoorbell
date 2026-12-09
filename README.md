@@ -174,7 +174,7 @@ For security the ESP32 and the sensor are paired. If the sensor is replaced, the
 
 ## JSON API
 
-The web interface uses a small API that you can use from scripts. There is no authentication, run the device in a trusted network only.
+The web interface uses a small API that you can use from scripts. There is no login, run the device in a trusted network only. Everything that changes something needs the `token` that `GET /api/status` returns (a value that changes with every restart), added as `&token=<token>` to the call. This keeps other web sites from sending commands to your device through your browser. Reading calls work without it.
 
 | Endpoint | Description |
 | --- | --- |
@@ -254,7 +254,7 @@ After that open **System, Setup, MQTT** to enter your MQTT broker and start enro
 
 **One click.** When the Update page (System, *Update*) reports a newer release, click **Update now**. The device downloads `update.zip` from the release, installs the web interface, then the firmware, and restarts; a progress bar shows the steps. If something fails, the update stops with an error message and you can simply start it again. A device with a development or modified build is always offered the latest release.
 
-**Manually (over the air):** download `update.zip` from the [release](https://github.com/Grrzzz/FingerprintDoorbell/releases/latest), open System, *Update*, choose the file under *Manual update* and click **Install**. The device unpacks it, installs the web interface and the firmware and restarts. From the command line: `curl -F "file=@update.zip" http://<device>/api/update/upload`. A single `firmware.bin` or `spiffs.bin` also works, the type is detected from the file name.
+**Manually (over the air):** download `update.zip` from the [release](https://github.com/Grrzzz/FingerprintDoorbell/releases/latest), open System, *Update*, choose the file under *Manual update* and click **Install**. The device unpacks it, installs the web interface and the firmware and restarts. From the command line: `curl -F "file=@update.zip" "http://<device>/api/update/upload?token=<token>"` (token from `/api/status`). A single `firmware.bin` or `spiffs.bin` also works, the type is detected from the file name.
 
 **From a version before the `update.zip` update:** these versions still have the old updater at `http://<device>/update` (ElegantOTA) and download `firmware.bin` and `spiffs.bin`. Update once the old way, either with *Update now* (the release also carries both files) or at `/update`: select **Firmware**, upload `firmware.bin`, wait for the restart, open `/update` again, select **Filesystem**, upload `spiffs.bin`, then reload with Ctrl+F5. The new firmware has no `/update` page any more, from then on use `update.zip`.
 Your Wi-Fi, MQTT settings, fingerprints and sensor pairing are kept, also when coming from the official version.

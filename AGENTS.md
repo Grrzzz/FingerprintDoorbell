@@ -67,7 +67,8 @@ Firmware before this change contains ElegantOTA at `/update` and downloads `firm
 The Update page has a file picker for `update.zip` (or a plain `firmware.bin`). The same works with curl:
 
 ```
-curl -F "file=@update.zip" http://<device>/api/update/upload
+TOKEN=$(curl -s http://<device>/api/status | python -c "import sys,json; print(json.load(sys.stdin)['token'])")
+curl -F "file=@update.zip" "http://<device>/api/update/upload?token=$TOKEN"
 ```
 
 The device unpacks the stream, installs the filesystem and then the firmware, answers `{"ok":true}` and restarts (about 30 s). This is the only `POST` endpoint of the firmware, it exists because it carries a file. A single `firmware.bin` or `spiffs.bin` also works (type detected from the file name, a `.bin` with another name is taken as firmware if it starts with 0xE9); it installs only that part. **Do not flash devices that are not yours or production devices without the owner's approval.**
@@ -88,7 +89,7 @@ The device unpacks the stream, installs the filesystem and then the firmware, an
 
 ## HTTP API conventions (`src/main.cpp`)
 
-All endpoints are `GET` (except the file upload `POST /api/update/upload`), answer JSON via `sendJson()` and have no authentication (the device is meant for a trusted network). `/api/status`, `/api/fingerprints`, `/api/settings`, `/api/led`, `/api/control`, `/api/finger/policy`, `/api/storage`, `/api/enroll/cancel`, `/api/selfupdate/start`, `/api/wifi/scan`, `/network` are listed in the README. `/api/wifi/scan` is asynchronous (`WiFi.scanNetworks(true)`, answers `running` and `networks`, the UI polls); never block the web server with a synchronous scan. `/network` validates the SSID and the static IP addresses and answers 400 on errors; `noReboot=1` only saves. The setup portal's `/save` (`wificonfig.html`) always resets `staticIp` to false: it is the rescue path when a static address is wrong, keep it. Static files and the SPA are served with `Cache-Control: no-cache`. The old template placeholders (`processor()`) are only used by `wificonfig.html`.
+All endpoints are `GET` (except the file upload `POST /api/update/upload`), answer JSON via `sendJson()` and have no login (the device is meant for a trusted network). **Every route that changes something starts with `if (!trusted(request)) return;`**: it needs the `token` argument that `/api/status` returns (random per boot, `csrfToken` in `main.cpp`). Web pages on other sites can send requests to the device but cannot read the token, so they cannot forge changes (cross-site requests). `app.js` adds it to every call (`tok()`); new routes that change state must do the same, and scripts read the token from `/api/status` first. `/api/status`, `/api/fingerprints`, `/api/settings`, `/api/led`, `/api/control`, `/api/finger/policy`, `/api/storage`, `/api/enroll/cancel`, `/api/selfupdate/start`, `/api/wifi/scan`, `/network` are listed in the README. `/api/wifi/scan` is asynchronous (`WiFi.scanNetworks(true)`, answers `running` and `networks`, the UI polls); never block the web server with a synchronous scan. `/network` validates the SSID and the static IP addresses and answers 400 on errors; `noReboot=1` only saves. The setup portal's `/save` (`wificonfig.html`) always resets `staticIp` to false: it is the rescue path when a static address is wrong, keep it. Static files and the SPA are served with `Cache-Control: no-cache`. The old template placeholders (`processor()`) are only used by `wificonfig.html`.
 
 ## Fingerprints, schedules and storage
 

@@ -22,8 +22,13 @@
     return e;
   }
 
+  // changes need the token from /api/status (see AGENTS.md), it is added to every call
+  function tok(url) {
+    return url + (url.indexOf('?') >= 0 ? '&' : '?') + 'token=' + encodeURIComponent((st && st.token) || '');
+  }
+
   function getJson(url) {
-    return fetch(url, { cache: 'no-store' }).then(function (r) {
+    return fetch(tok(url), { cache: 'no-store' }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     });
@@ -31,7 +36,7 @@
 
   // actions of the device answer with a redirect to the web interface, we only care that the request was sent
   function action(url) {
-    return fetch(url, { cache: 'no-store' }).then(function (r) {
+    return fetch(tok(url), { cache: 'no-store' }).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
     });
   }
@@ -138,7 +143,7 @@
   // one-click update: the device downloads firmware and web interface from the GitHub release itself
   function startSelfUpdate(tag) {
     confirmDialog('Update to ' + tag + '?', 'The device downloads update.zip from GitHub, installs it and restarts. This takes a few minutes. Do not unplug it meanwhile.', 'Update', function () {
-      fetch('/api/selfupdate/start?tag=' + encodeURIComponent(tag), { cache: 'no-store' }).then(function (r) {
+      fetch(tok('/api/selfupdate/start?tag=' + encodeURIComponent(tag)), { cache: 'no-store' }).then(function (r) {
         return r.text().then(function (t) { if (!r.ok) throw new Error(t || 'HTTP ' + r.status); });
       }).then(function () { watchSelfUpdate(tag); }).catch(function (e) { toast('Update not started: ' + e.message, true); });
     });
@@ -231,7 +236,7 @@
     var fd = new FormData();
     fd.append('file', f, f.name);
     var x = new XMLHttpRequest();
-    x.open('POST', '/api/update/upload');
+    x.open('POST', tok('/api/update/upload'));
     x.upload.onprogress = function (ev) {
       if (!ev.lengthComputable) return;
       var p = Math.round(ev.loaded * 100 / ev.total);

@@ -18,7 +18,7 @@
 
 enum class Mode { scan, enroll, wificonfig, maintenance };
 
-const char* VersionInfo = "2.2 Grrzzz";
+const char* VersionInfo = "2.2.1 Grrzzz";
 
 // ===================================================================================================================
 // Caution: below are not the credentials for connecting to your home network, they are for the Access Point mode!!!
@@ -90,6 +90,16 @@ String jsonEscape(const String& in) {
   return out;
 }
 
+// Everything that changes something needs the token that /api/status hands out. A web page on another site
+// (form, image, link) can send requests to the device but cannot read the token, so it cannot forge them.
+static String csrfToken;
+static bool trusted(AsyncWebServerRequest *request) {
+  if (csrfToken.length() && request->arg("token") == csrfToken)
+    return true;
+  request->send(403, "text/plain", "missing or wrong token (read it from /api/status)");
+  return false;
+}
+
 void sendJson(AsyncWebServerRequest *request, const String& json) {
   AsyncWebServerResponse *response = request->beginResponse(200, "application/json", json);
   response->addHeader("Cache-Control", "no-store");
@@ -103,6 +113,11 @@ void publishControlState() {
   String rootTopic = settingsManager.getAppSettings().mqttRootTopic;
   mqttClient.publish((rootTopic + "/ignoreTouchRing").c_str(), fingerManager.getIgnoreTouchRing() ? "on" : "off", true);
   mqttClient.publish((rootTopic + "/ringEnabled").c_str(), settingsManager.getRingSettings().ringEnabled ? "on" : "off", true);
+}
+
+// stored values from older versions or other sources must never hang the loop
+static uint32_t ringDelayMs() {
+  return constrain(settingsManager.getRingSettings().ringDuration, 50, 5000);
 }
 
 void setRingEnabled(bool enabled) {
@@ -185,6 +200,7 @@ String getStatusJson() {
   json += String(",\"ignoreTouch\":") + (fingerManager.getIgnoreTouchRing() ? "true" : "false");
   json += String(",\"ringEnabled\":") + (settingsManager.getRingSettings().ringEnabled ? "true" : "false");
   json += ",\"fingerCount\":" + String(fingerManager.getFingerCount());
+  json += ",\"token\":\"" + csrfToken + "\"";
   json += ",\"update\":" + selfUpdateStatusJson();
   {
     // why the device (re)started last time: useful when an update or a crash interrupted it
@@ -483,6 +499,8 @@ void startWebserver(){
     return;
   }
 
+  csrfToken = String(esp_random(), HEX) + String(esp_random(), HEX); // after Wi-Fi is up the random numbers are real
+
   // Init time by NTP Client
   // SNTP keeps the pointer to the server name, so the strings must outlive this function
   static String ntpTimezone, ntpServerName;
@@ -602,6 +620,7 @@ void startWebserver(){
 
     // network settings (restart needed): /network?hostname=..&ssid=..&password=..&staticIp=1&ip=..&subnet=..&gateway=..&dns=..
     webServer.on("/network", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
       if (!request->hasArg("ssid") || request->arg("ssid").isEmpty()) {
         request->send(400, "application/json", "{\"error\":\"ssid missing\"}");
         return;
@@ -633,6 +652,7 @@ void startWebserver(){
 
     // change a LED setting without restart: /api/led?setting=touchRingColor&value=3
     webServer.on("/api/led", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
       if (request->hasArg("setting") && request->hasArg("value"))
         applyLedSettingValue(request->arg("setting"), request->arg("value").toInt());
       sendJson(request, getSettingsJson());
@@ -640,6 +660,7 @@ void startWebserver(){
 
     // switch ignoreTouchRing / ringEnabled without restart: /api/control?ignoreTouchRing=on
     webServer.on("/api/control", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
       if (request->hasArg("ignoreTouchRing")) {
         fingerManager.setIgnoreTouchRing(request->arg("ignoreTouchRing") == "on");
         publishControlState();
@@ -650,6 +671,7 @@ void startWebserver(){
     });
 
     webServer.on("/enroll", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
       if(request->hasArg("startEnrollment"))
       {
         enrollId = request->arg("newFingerprintId");
@@ -664,6 +686,7 @@ void startWebserver(){
     // switch a fingerprint on/off or set its schedule: /api/finger/policy?id=1&enabled=0&scheduled=1&w=31,480,720,0;96,0,0,1
     // w = up to 4 windows "days,from,to,allDay" separated by ";" (days: bit 0 = Monday ... bit 6 = Sunday, times in minutes)
     webServer.on("/api/finger/policy", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
       int id = request->arg("id").toInt();
       if (id < 1 || id > 200) {
         request->send(400, "text/plain", "invalid id");
@@ -700,6 +723,7 @@ void startWebserver(){
 
     // one-click update from the GitHub release: /api/selfupdate/start?tag=v2.1
     webServer.on("/api/selfupdate/start", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
       String error;
       if (currentMode == Mode::enroll) {
         request->send(409, "text/plain", "finish or cancel the enrollment first");
@@ -714,6 +738,11 @@ void startWebserver(){
 
     // manual update: POST update.zip (or firmware.bin) to /api/update/upload (the one POST endpoint, it carries a file)
     webServer.on("/api/update/upload", HTTP_POST, [](AsyncWebServerRequest *request){
+      if (csrfToken.isEmpty() || request->arg("token") != csrfToken) {
+        if (request->_tempObject) { free(request->_tempObject); request->_tempObject = nullptr; }
+        request->send(403, "text/plain", "missing or wrong token (read it from /api/status)");
+        return;
+      }
       String error = request->_tempObject ? String((const char*)request->_tempObject) : String();
       bool ok = selfUpdateUploadFinish(error);
       if (request->_tempObject) { free(request->_tempObject); request->_tempObject = nullptr; }
@@ -722,6 +751,7 @@ void startWebserver(){
       shouldReboot = true;
     }, [](AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool final){
       if (request->_tempObject) return; // an earlier chunk failed, skip the rest
+      if (csrfToken.isEmpty() || request->arg("token") != csrfToken) { request->_tempObject = strdup("missing or wrong token"); return; }
       String error;
       if (index == 0 && currentMode == Mode::enroll) error = "finish or cancel the enrollment first";
       else if (!selfUpdateUploadChunk(filename, index, data, len, final, request->contentLength(), error)) {}
@@ -734,11 +764,13 @@ void startWebserver(){
 
     // cancel a running enrollment (e.g. the dialog was closed)
     webServer.on("/api/enroll/cancel", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
       if (currentMode == Mode::enroll) fingerManager.enrollAbort = true;
       sendJson(request, "{\"ok\":true}");
     });
 
     webServer.on("/editFingerprints", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
       if(request->hasArg("selectedFingerprint"))
       {
         if(request->hasArg("btnDelete"))
@@ -761,6 +793,7 @@ void startWebserver(){
     });
 
     webServer.on("/settings", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
       if(request->hasArg("btnSaveSettings"))
       {
         Serial.println("Save settings");
@@ -786,13 +819,15 @@ void startWebserver(){
     });
 
     webServer.on("/ring", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
       if(request->hasArg("btnSaveRing"))
       {
         Serial.println("Save ring settings");
         RingSettings settings = settingsManager.getRingSettings();
         if (request->hasArg("ringEnabled"))
           settings.ringEnabled = request->arg("ringEnabled").equals("on");
-        settings.ringDuration = request->arg("ringDuration").toInt();        
+        if (request->hasArg("ringDuration"))
+          settings.ringDuration = constrain(request->arg("ringDuration").toInt(), 50, 5000);
         settingsManager.saveRingSettings(settings);
         publishControlState();
       }
@@ -800,6 +835,7 @@ void startWebserver(){
     });
 
     webServer.on("/pairing", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
       if(request->hasArg("btnDoPairing"))
       {
         Serial.println("Do (re)pairing");
@@ -813,6 +849,7 @@ void startWebserver(){
 
 
     webServer.on("/factoryReset", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
       if(request->hasArg("btnFactoryReset"))
       {
         notifyClients("Factory reset initiated...");
@@ -835,6 +872,7 @@ void startWebserver(){
 
 
     webServer.on("/deleteAllFingerprints", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
       if(request->hasArg("btnDeleteAllFingerprints"))
       {
         notifyClients("Deleting all fingerprints...");
@@ -860,6 +898,7 @@ void startWebserver(){
 
   // common url callbacks
   webServer.on("/reboot", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
     request->redirect("/");
     shouldReboot = true;
   });
@@ -897,7 +936,7 @@ void publishMqttState() {
 
 // changes an LED setting received over MQTT (Home Assistant select entities)
 void applyLedSetting(const String& setting, const String& value) {
-  int option = (setting == "touchRingSequence") ? parseLedSequence(value) : parseLedColor(value);
+  int option = setting.endsWith("Sequence") ? parseLedSequence(value) : parseLedColor(value);
   if (option > 0)
     applyLedSettingValue(setting, option);
 }
@@ -1104,7 +1143,7 @@ void doScan()
         mqttClient.publish((String(mqttRootTopic) + "/matchName").c_str(), "");
         mqttClient.publish((String(mqttRootTopic) + "/matchConfidence").c_str(), "-1");
         Serial.println("MQTT message sent: ring the bell!");
-        delay(settingsManager.getRingSettings().ringDuration);        
+        delay(ringDelayMs());
         digitalWrite(doorbellOutputPin, LOW); 
       } else {
         delay(500); // wait some time before next scan to let the LED blink
@@ -1272,7 +1311,7 @@ void loop()
     gongRequested = false;
     notifyClients("Gong triggered manually");
     digitalWrite(doorbellOutputPin, HIGH);
-    delay(settingsManager.getRingSettings().ringDuration);
+    delay(ringDelayMs());
     digitalWrite(doorbellOutputPin, LOW);
   }
   

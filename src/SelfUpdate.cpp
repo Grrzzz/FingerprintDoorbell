@@ -24,13 +24,13 @@ static void trace(const String& step) {
 
 static volatile bool running = false;
 static volatile int percent = 0;
-static String state = "idle";
-static String message = "";
+static char state[16] = "idle";
+static char message[128] = "";
 static String tagToInstall = "";
 
 static void setState(const char* s, const String& m) {
-  state = s;
-  message = m;
+  strlcpy(message, m.c_str(), sizeof(message));
+  strlcpy(state, s, sizeof(state));
   trace(String("state ") + s);
 }
 
@@ -277,7 +277,7 @@ bool selfUpdateUploadChunk(const String& filename, size_t index, uint8_t* data, 
     setState("upload", "Receiving the update");
   }
   uploadLastChunk = millis();
-  if (!zip) { error = message.length() ? message : "no update in progress"; return false; }
+  if (!zip) { error = message[0] ? String(message) : String("no update in progress"); return false; }
   if (rawTarget != -1) {
     if (!rawBegun) {
       size_t size = UPDATE_SIZE_UNKNOWN;
@@ -307,6 +307,10 @@ bool selfUpdateUploadChunk(const String& filename, size_t index, uint8_t* data, 
 
 // called when the upload request ends; true if everything was installed (the caller reboots)
 bool selfUpdateUploadFinish(String& error) {
+  if (!uploadActive) { // this request never started an update (refused, or another update is running): leave everything alone
+    if (error.length() == 0) error = "the upload is not a complete update";
+    return false;
+  }
   uploadActive = false;
   bool ok = zip && zip->complete() && !(rawTarget != -1 && !rawBegun);
   if (!ok) {
@@ -352,18 +356,19 @@ bool selfUpdateStart(const String& tag, String& error) {
   if (xTaskCreatePinnedToCore(updateTask, "selfupdate", 16384, NULL, 1, NULL, 1) != pdPASS) {
     running = false;
     setState("error", "not enough memory to start the update");
-    error = message;
+    error = String(message);
     return false;
   }
   return true;
 }
 
 String selfUpdateStatusJson() {
-  String m = message;
+  String m = String(message);
   m.replace("\\", "\\\\");
   m.replace("\"", "\\\"");
-  String json = String("{\"state\":\"") + state + "\",\"percent\":" + String((int)percent) + ",\"message\":\"" + m + "\"";
-  if (state == "idle" && rtcMagic == 0x55504454) {
+  String st = String(state);
+  String json = String("{\"state\":\"") + st + "\",\"percent\":" + String((int)percent) + ",\"message\":\"" + m + "\"";
+  if (st == "idle" && rtcMagic == 0x55504454) {
     rtcStep[sizeof(rtcStep) - 1] = 0;
     json += String(",\"lastStep\":\"") + rtcStep + "\"";
   }

@@ -596,7 +596,7 @@ void FingerprintManager::deleteFinger(int id) {
 
 
 void FingerprintManager::renameFinger(int id, String newName) {
-  if ((id > 0) && (id <= 200)) {
+  if ((id > 0) && (id <= 200) && fingerList[id].compareTo("@empty") != 0) { // only fingerprints that exist
     String oldName = fingerList[id];
     fingerList[id] = limitName(newName);
     if (persistGroup(id))
@@ -631,6 +631,19 @@ static void appendWindows(String& json, const FingerPolicy& p) {
   json += "]";
 }
 
+// JSON string content: quotes and backslashes escaped, control characters (tab, line break) replaced by a space
+static String jsonText(const String& in) {
+  String out;
+  out.reserve(in.length() + 4);
+  for (unsigned i = 0; i < in.length(); i++) {
+    char c = in[i];
+    if (c == '"' || c == '\\') { out += '\\'; out += c; }
+    else if ((uint8_t)c < 0x20) out += ' ';
+    else out += c;
+  }
+  return out;
+}
+
 String FingerprintManager::getFingerListAsJson() {
   if (!connected) // without sensor the finger list was never loaded
     return "[]";
@@ -640,9 +653,7 @@ String FingerprintManager::getFingerListAsJson() {
   bool first = true;
   for (int i=1; i<=200; i++) {
     if (fingerList[i].compareTo("@empty") != 0) {
-      String name = fingerList[i];
-      name.replace("\\", "\\\\");
-      name.replace("\"", "\\\"");
+      String name = jsonText(fingerList[i]);
       if (!first)
         json += ",";
             const FingerPolicy& p = policies[i];
