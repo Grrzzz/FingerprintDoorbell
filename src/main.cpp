@@ -100,6 +100,38 @@ static bool trusted(AsyncWebServerRequest *request) {
   return false;
 }
 
+// Recovery page: shown when a file of the web interface is missing (damaged filesystem, interrupted update).
+// It only needs the update upload, which does not depend on the filesystem.
+static const char RECOVERY_HTML[] PROGMEM = R"HTML(<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>FingerprintDoorbell recovery</title>
+<style>body{font:16px system-ui,sans-serif;max-width:480px;margin:2rem auto;padding:0 1rem}button{padding:.5rem 1rem}</style></head><body>
+<h2>Web interface missing</h2>
+<p>The files of the web interface are missing or damaged, for example after an interrupted update. The device itself keeps running. Choose <b>update.zip</b> of the latest release to repair it.</p>
+<input type="file" id="f" accept=".zip,.bin"> <button id="b">Install</button><p id="m"></p>
+<script>
+document.getElementById('b').onclick=async function(){
+var f=document.getElementById('f').files[0],m=document.getElementById('m');
+if(!f){m.textContent='Choose a file first';return;}
+try{
+var t=(await (await fetch('/api/status')).json()).token;
+var d=new FormData();d.append('file',f,f.name);
+m.textContent='Uploading, do not unplug the device...';
+var r=await fetch('/api/update/upload?token='+encodeURIComponent(t),{method:'POST',body:d});
+m.textContent=r.ok?'Installed. The device restarts, reload this page in about a minute.':'Failed: '+await r.text();
+}catch(e){m.textContent='Failed: '+e.message;}
+};
+</script></body></html>)HTML";
+
+// serves a file of the web interface, or the recovery page if it is not there (a missing file must not crash the device)
+static void serveFile(AsyncWebServerRequest *request, const char* path, const char* type) {
+  if (!SPIFFS.exists(path)) {
+    request->send(503, "text/html", RECOVERY_HTML);
+    return;
+  }
+  AsyncWebServerResponse *response = request->beginResponse(SPIFFS, path, type);
+  response->addHeader("Cache-Control", "no-cache");
+  request->send(response);
+}
+
 void sendJson(AsyncWebServerRequest *request, const String& json) {
   AsyncWebServerResponse *response = request->beginResponse(200, "application/json", json);
   response->addHeader("Cache-Control", "no-store");
@@ -516,6 +548,10 @@ void startWebserver(){
     // =================
 
     webServer.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!SPIFFS.exists("/wificonfig.html")) {
+        request->send(503, "text/plain", "The web interface files are missing. Flash spiffs.bin again (see the README).");
+        return;
+      }
       request->send(SPIFFS, "/wificonfig.html", String(), false, processor);
     });
 
@@ -565,9 +601,7 @@ void startWebserver(){
     
     // Route for root / web page
     webServer.on("/", HTTP_GET, [](AsyncWebServerRequest *request){
-      AsyncWebServerResponse *response = request->beginResponse(SPIFFS, "/app.html", "text/html");
-      response->addHeader("Cache-Control", "no-cache");
-      request->send(response);
+      serveFile(request, "/app.html", "text/html");
     });
 
     // JSON API used by the web interface
@@ -904,15 +938,11 @@ void startWebserver(){
   });
 
   webServer.on("/style.css", HTTP_GET, [](AsyncWebServerRequest *request){
-    AsyncWebServerResponse *response = request->beginResponse(SPIFFS, "/style.css", "text/css");
-    response->addHeader("Cache-Control", "no-cache");
-    request->send(response);
+    serveFile(request, "/style.css", "text/css");
   });
 
   webServer.on("/app.js", HTTP_GET, [](AsyncWebServerRequest *request){
-    AsyncWebServerResponse *response = request->beginResponse(SPIFFS, "/app.js", "application/javascript");
-    response->addHeader("Cache-Control", "no-cache");
-    request->send(response);
+    serveFile(request, "/app.js", "application/javascript");
   });
 
 
