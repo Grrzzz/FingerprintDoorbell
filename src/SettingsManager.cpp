@@ -12,6 +12,7 @@ bool SettingsManager::loadWifiSettings() {
         wifiSettings.subnet = preferences.getString("subnet", String(""));
         wifiSettings.gateway = preferences.getString("gateway", String(""));
         wifiSettings.dns = preferences.getString("dns", String(""));
+        wifiSettings.modemSleep = preferences.getBool("modemSleep", false);
         wifiSettings.txPower = constrain(preferences.getInt("txPower", 0), 0, 20);
         preferences.end();
         return true;
@@ -76,6 +77,7 @@ void SettingsManager::saveWifiSettings() {
     preferences.putString("gateway", wifiSettings.gateway);
     preferences.putString("dns", wifiSettings.dns);
     preferences.putInt("txPower", wifiSettings.txPower);
+    preferences.putBool("modemSleep", wifiSettings.modemSleep);
     preferences.end();
 }
 

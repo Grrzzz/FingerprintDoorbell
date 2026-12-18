@@ -13,6 +13,7 @@ struct WifiSettings {
     String subnet = "";
     String gateway = "";
     String dns = "";
+    bool   modemSleep = false; // only used with a fixed transmit power (advanced)
     int    txPower = 0; // max. Wi-Fi transmit power in dBm (2-20), 0 = automatic
 };
 

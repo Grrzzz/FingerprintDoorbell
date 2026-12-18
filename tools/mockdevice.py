@@ -63,7 +63,7 @@ SETTINGS = {
     'ntpServer': 'pool.ntp.org', 'timezone': 'CET-1CEST,M3.5.0,M10.5.0/3', 'haDiscovery': True, 'haDiscoveryPrefix': 'homeassistant',
     'touchRingActiveColor': 7, 'touchRingActiveSequence': 3, 'scanColor': 7, 'matchColor': 4, 'scanSequence': 1, 'matchSequence': 3,
     'ignoreColor': 6, 'ignoreSequence': 3, 'gongOffColor': 1, 'gongOffSequence': 3, 'ringEnabled': True, 'ringDuration': 275,
-    'hostname': 'FingerprintDoorbell', 'ssid': 'MyWiFi', 'wifiPassword': '********', 'staticIp': False, 'ip': '', 'subnet': '', 'gateway': '', 'dns': '', 'txPower': 0,
+    'hostname': 'FingerprintDoorbell', 'ssid': 'MyWiFi', 'wifiPassword': '********', 'staticIp': False, 'ip': '', 'subnet': '', 'gateway': '', 'dns': '', 'txPower': 0, 'modemSleep': False,
 }
 WIFI_SCAN = [
     {'ssid': 'MyWiFi', 'rssi': -52, 'channel': 6, 'authmode': 'WPA2_PSK'},
@@ -160,7 +160,7 @@ class H(BaseHTTPRequestHandler):
             static = arg('staticIp') == '1'
             SETTINGS.update(hostname=arg('hostname') or SETTINGS['hostname'], ssid=arg('ssid'), staticIp=static,
                             ip=arg('ip'), subnet=arg('subnet'), gateway=arg('gateway'), dns=arg('dns'))
-            SETTINGS['txPower'] = int(arg('txPower') or 0)
+            SETTINGS['txPower'] = int(arg('txPower') or 0); SETTINGS['modemSleep'] = arg('modemSleep') == '1'
             if arg('password') != '********':
                 SETTINGS['wifiPassword'] = '********' if arg('password') else ''
             STATUS.update(hostname=SETTINGS['hostname'], ssid=SETTINGS['ssid'])

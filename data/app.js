@@ -1195,13 +1195,14 @@
   // [id, kind]: v = text value, c = checkbox, d = select derived from other settings
   var FIELDS = [['mqttEnabled', 'c'], ['mqttServer', 'v'], ['mqttAuth', 'd'], ['mqttUsername', 'v'], ['mqttPassword', 'v'], ['mqttRootTopic', 'v'],
     ['ntpServer', 'v'], ['timezone', 'v'], ['haDiscovery', 'c'], ['haDiscoveryPrefix', 'v']];
-  var NET_FIELDS = [['hostname', 'v'], ['ssid', 'v'], ['wifiPassword', 'v'], ['networkConfig', 'd'], ['ip', 'v'], ['subnet', 'v'], ['gateway', 'v'], ['dns', 'v'], ['txMode', 'd'], ['txPower', 'v']];
+  var NET_FIELDS = [['hostname', 'v'], ['ssid', 'v'], ['wifiPassword', 'v'], ['networkConfig', 'd'], ['ip', 'v'], ['subnet', 'v'], ['gateway', 'v'], ['dns', 'v'], ['txMode', 'd'], ['txPower', 'v'], ['txSleep', 'd']];
   var SWITCHES = ['mqttEnabled', 'haDiscovery'];
 
   function savedValue(id) {
     if (id === 'mqttAuth') return cfg.mqttUsername ? '1' : '0';
     if (id === 'networkConfig') return cfg.staticIp ? '1' : '0';
     if (id === 'txMode') return cfg.txPower > 0 ? '1' : '0';
+    if (id === 'txSleep') return cfg.modemSleep ? '1' : '0';
     if (id === 'txPower') return cfg.txPower > 0 ? cfg.txPower : 11;
     return cfg[id] === undefined ? '' : cfg[id];
   }
@@ -1498,6 +1499,7 @@
         n.set('gateway', staticIp ? $('gateway').value : '');
         n.set('dns', staticIp ? $('dns').value : '');
         n.set('txPower', $('txMode').value === '1' ? $('txPower').value : '0');
+        n.set('modemSleep', $('txMode').value === '1' && $('txSleep').value === '1' ? '1' : '0');
         n.set('noReboot', '1');
       }
       var p = new URLSearchParams();

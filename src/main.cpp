@@ -313,6 +313,7 @@ String getSettingsJson() {
   json += ",\"gateway\":\"" + jsonEscape(w.gateway) + "\"";
   json += ",\"dns\":\"" + jsonEscape(w.dns) + "\"";
   json += ",\"txPower\":" + String(w.txPower);
+  json += String(",\"modemSleep\":") + (w.modemSleep ? "true" : "false");
   return json + "}";
 }
 
@@ -503,12 +504,13 @@ bool initWifi() {
   } else if (weakSupply) {
     WiFi.setTxPower(WIFI_POWER_11dBm);
   }
+  bool modemSleep = weakSupply || (wifiSettings.txPower >= 2 && wifiSettings.modemSleep);
   if (weakSupply) {
     Serial.println("Restart after brownout: Wi-Fi with modem sleep, check the 3.3 V supply (a 10 uF capacitor at 3V3/GND helps)");
-    WiFi.setSleep(true);
-  } else {
-    WiFi.setSleep(false); // powered device, modem sleep causes high latency and stalled transfers
   }
+  // powered device: without modem sleep the web interface answers faster and transfers do not stall,
+  // with it the radio needs less current and runs cooler
+  WiFi.setSleep(modemSleep);
   WiFi.begin(wifiSettings.ssid.c_str(), wifiSettings.password.c_str());
   int counter = 0;
   while (WiFi.status() != WL_CONNECTED) {
@@ -691,6 +693,8 @@ void startWebserver(){
       w.dns = request->arg("dns");
       if (request->hasArg("txPower")) // 0 = automatic
         w.txPower = constrain(request->arg("txPower").toInt(), 0, 20);
+      if (request->hasArg("modemSleep"))
+        w.modemSleep = request->arg("modemSleep") == "1";
       IPAddress check;
       if (w.staticIp && !(check.fromString(w.ip) && check.fromString(w.subnet) && check.fromString(w.gateway))) {
         request->send(400, "application/json", "{\"error\":\"invalid static IP configuration\"}");

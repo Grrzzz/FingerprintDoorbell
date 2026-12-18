@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <link rel="icon" id="favicon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='19' fill='%235b6cff'/%3E%3C/svg%3E">
   <script>(function(){var m="auto";try{m=localStorage.getItem("theme")||"auto";}catch(e){}var d=m==="dark"||(m!=="light"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.add(d?"dark":"light");})();</script>
-  <link rel="stylesheet" href="/style.css?v=95">
+  <link rel="stylesheet" href="/style.css?v=96">
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
@@ -391,6 +391,7 @@
             <div class="cfg-row cfg-l2" data-show="static"><div class="cfg-label"><label for="dns">DNS server</label></div><div class="cfg-ctl"><input id="dns" type="text" placeholder="192.168.xxx.xxx"></div></div>
             <div class="cfg-row cfg-l1"><div class="cfg-label"><label for="txMode">Transmit power</label></div><div class="cfg-ctl"><select id="txMode"><option value="0">Auto</option><option value="1">Advanced</option></select><p class="cfg-hint">Auto uses the full power and switches to a gentler mode after a brownout restart.</p></div></div>
             <div class="cfg-row cfg-l2" data-show="adv"><div class="cfg-label"><label for="txPower">Maximum power</label></div><div class="cfg-ctl"><input id="txPower" class="cfg-range" type="range" min="2" max="20" step="1" value="11"><span class="cfg-unit cfg-value" id="txPowerOut">11 dBm</span><p class="cfg-hint">Lower values need less current and help when the device restarts with a weak power supply, but reduce the Wi-Fi range. Applies after the restart.</p></div></div>
+            <div class="cfg-row cfg-l2" data-show="adv"><div class="cfg-label"><label for="txSleep">Modem sleep</label></div><div class="cfg-ctl"><select id="txSleep"><option value="0">Off</option><option value="1">On</option></select><p class="cfg-hint">On lets the Wi-Fi radio sleep between the access point's beacons: less current and heat, but the web interface answers a little slower and uploads can stall.</p></div></div>
           </div>
         </div>
             </div>
@@ -510,6 +511,6 @@
 <div id="toast"></div>
 <div class="overlay" id="overlay" hidden><div><div class="spinner"></div><h2 id="ovTitle">Restarting&hellip;</h2><p id="ovText">The page reloads automatically.</p><div class="ov-bar" id="ovBarWrap" hidden><i id="ovBar"></i></div></div></div>
 
-<script src="/app.js?v=95"></script>
+<script src="/app.js?v=96"></script>
 </body>
 </html>
