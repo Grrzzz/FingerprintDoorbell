@@ -1195,12 +1195,14 @@
   // [id, kind]: v = text value, c = checkbox, d = select derived from other settings
   var FIELDS = [['mqttEnabled', 'c'], ['mqttServer', 'v'], ['mqttAuth', 'd'], ['mqttUsername', 'v'], ['mqttPassword', 'v'], ['mqttRootTopic', 'v'],
     ['ntpServer', 'v'], ['timezone', 'v'], ['haDiscovery', 'c'], ['haDiscoveryPrefix', 'v']];
-  var NET_FIELDS = [['hostname', 'v'], ['ssid', 'v'], ['wifiPassword', 'v'], ['networkConfig', 'd'], ['ip', 'v'], ['subnet', 'v'], ['gateway', 'v'], ['dns', 'v']];
+  var NET_FIELDS = [['hostname', 'v'], ['ssid', 'v'], ['wifiPassword', 'v'], ['networkConfig', 'd'], ['ip', 'v'], ['subnet', 'v'], ['gateway', 'v'], ['dns', 'v'], ['txMode', 'd'], ['txPower', 'v']];
   var SWITCHES = ['mqttEnabled', 'haDiscovery'];
 
   function savedValue(id) {
     if (id === 'mqttAuth') return cfg.mqttUsername ? '1' : '0';
     if (id === 'networkConfig') return cfg.staticIp ? '1' : '0';
+    if (id === 'txMode') return cfg.txPower > 0 ? '1' : '0';
+    if (id === 'txPower') return cfg.txPower > 0 ? cfg.txPower : 11;
     return cfg[id] === undefined ? '' : cfg[id];
   }
 
@@ -1216,9 +1218,12 @@
     });
   }
 
+  function showTx() { $('txPowerOut').textContent = $('txPower').value + ' dBm'; }
+
   function fillForm() {
     fillFields(FIELDS);
     fillFields(NET_FIELDS);
+    showTx();
     if (tzCombo) tzCombo.sync();
     syncSwitchText();
     applyVisibility();
@@ -1232,7 +1237,8 @@
       mqtt: $('mqttEnabled').checked,
       auth: $('mqttAuth').value === '1',
       ha: $('haDiscovery').checked,
-      'static': $('networkConfig').value === '1'
+      'static': $('networkConfig').value === '1',
+      adv: $('txMode').value === '1'
     };
     Array.prototype.forEach.call(document.querySelectorAll('#view-system-setup [data-show]'), function (row) {
       row.hidden = !row.getAttribute('data-show').split(' ').every(function (c) { return cond[c]; });
@@ -1491,6 +1497,7 @@
         n.set('subnet', staticIp ? $('subnet').value : '');
         n.set('gateway', staticIp ? $('gateway').value : '');
         n.set('dns', staticIp ? $('dns').value : '');
+        n.set('txPower', $('txMode').value === '1' ? $('txPower').value : '0');
         n.set('noReboot', '1');
       }
       var p = new URLSearchParams();
@@ -1598,6 +1605,7 @@
     ['ip', 'subnet', 'gateway', 'dns'].forEach(function (id) { ipMask($(id)); });
     $('btnOpenScan').onclick = function () { $('dlgScan').showModal(); };
     $('btnRunScan').onclick = runScan;
+    $('txPower').addEventListener('input', showTx);
     $('ringDuration').addEventListener('input', function () { ringTouched = true; showRing(); updateSaveBar(); });
     $('btnDiscard').onclick = function () { fillForm(); setRing(cfg.ringDuration); updateSaveBar(); };
     $('btnSaveAll').onclick = saveAll;

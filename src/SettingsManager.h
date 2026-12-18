@@ -13,6 +13,7 @@ struct WifiSettings {
     String subnet = "";
     String gateway = "";
     String dns = "";
+    int    txPower = 0; // max. Wi-Fi transmit power in dBm (2-20), 0 = automatic
 };
 
 struct AppSettings {

@@ -312,6 +312,7 @@ String getSettingsJson() {
   json += ",\"subnet\":\"" + jsonEscape(w.subnet) + "\"";
   json += ",\"gateway\":\"" + jsonEscape(w.gateway) + "\"";
   json += ",\"dns\":\"" + jsonEscape(w.dns) + "\"";
+  json += ",\"txPower\":" + String(w.txPower);
   return json + "}";
 }
 
@@ -496,9 +497,14 @@ bool initWifi() {
   // and without modem sleep can pull the 3.3 V rail down (brownout) and the device restarts in a loop.
   // After a brownout reset the radio runs in a gentle mode (lower transmit power, modem sleep) so the device still comes up.
   bool weakSupply = esp_reset_reason() == ESP_RST_BROWNOUT;
-  if (weakSupply) {
-    Serial.println("Restart after brownout: Wi-Fi in low power mode, check the 3.3 V supply (a 10 uF capacitor at 3V3/GND helps)");
+  if (wifiSettings.txPower >= 2) {
+    // advanced: fixed maximum transmit power chosen by the user (esp_wifi_set_max_tx_power counts in 0.25 dBm)
+    WiFi.setTxPower((wifi_power_t)(wifiSettings.txPower * 4));
+  } else if (weakSupply) {
     WiFi.setTxPower(WIFI_POWER_11dBm);
+  }
+  if (weakSupply) {
+    Serial.println("Restart after brownout: Wi-Fi with modem sleep, check the 3.3 V supply (a 10 uF capacitor at 3V3/GND helps)");
     WiFi.setSleep(true);
   } else {
     WiFi.setSleep(false); // powered device, modem sleep causes high latency and stalled transfers
@@ -683,6 +689,8 @@ void startWebserver(){
       w.subnet = request->arg("subnet");
       w.gateway = request->arg("gateway");
       w.dns = request->arg("dns");
+      if (request->hasArg("txPower")) // 0 = automatic
+        w.txPower = constrain(request->arg("txPower").toInt(), 0, 20);
       IPAddress check;
       if (w.staticIp && !(check.fromString(w.ip) && check.fromString(w.subnet) && check.fromString(w.gateway))) {
         request->send(400, "application/json", "{\"error\":\"invalid static IP configuration\"}");
