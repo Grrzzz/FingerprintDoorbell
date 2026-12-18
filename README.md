@@ -212,6 +212,8 @@ The author of the original project made a small shield board for the ESP32 mini 
 
 **Caution:** do not forget to ground the sensor housing. Otherwise electrostatic charge can lead to unexpected restarts or even damage the ESP32.
 
+**Power supply:** the ESP32 draws short current peaks when the Wi-Fi radio starts. If it restarts in a loop with `Brownout detector was triggered` in the serial log (seen with a 24 V step-down converter), put a 10 µF capacitor between 3V3 and GND directly at the ESP32. After a brownout restart the firmware runs the Wi-Fi radio in a gentler mode (lower transmit power, modem sleep) so the device can still connect.
+
 ## First time installation
 
 ### Flash the firmware

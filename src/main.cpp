@@ -18,7 +18,7 @@
 
 enum class Mode { scan, enroll, wificonfig, maintenance };
 
-const char* VersionInfo = "2.2.1 Grrzzz";
+const char* VersionInfo = "2.2.2 Grrzzz";
 
 // ===================================================================================================================
 // Caution: below are not the credentials for connecting to your home network, they are for the Access Point mode!!!
@@ -492,7 +492,17 @@ bool initWifi() {
     WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE); // DHCP
   }
   WiFi.setHostname(wifiSettings.hostname.c_str()); //define hostname
-  WiFi.setSleep(false); // powered device, modem sleep causes high latency and stalled transfers
+  // Weak supply (for example a 24 V step-down converter without enough buffering): the radio at full power
+  // and without modem sleep can pull the 3.3 V rail down (brownout) and the device restarts in a loop.
+  // After a brownout reset the radio runs in a gentle mode (lower transmit power, modem sleep) so the device still comes up.
+  bool weakSupply = esp_reset_reason() == ESP_RST_BROWNOUT;
+  if (weakSupply) {
+    Serial.println("Restart after brownout: Wi-Fi in low power mode, check the 3.3 V supply (a 10 uF capacitor at 3V3/GND helps)");
+    WiFi.setTxPower(WIFI_POWER_11dBm);
+    WiFi.setSleep(true);
+  } else {
+    WiFi.setSleep(false); // powered device, modem sleep causes high latency and stalled transfers
+  }
   WiFi.begin(wifiSettings.ssid.c_str(), wifiSettings.password.c_str());
   int counter = 0;
   while (WiFi.status() != WL_CONNECTED) {
@@ -921,6 +931,11 @@ void startWebserver(){
       }
     });
 
+
+    // the old firmware had its update page at /update
+    webServer.on("/update", HTTP_GET, [](AsyncWebServerRequest *request){
+      request->redirect("/#system/update");
+    });
 
     webServer.onNotFound([](AsyncWebServerRequest *request){
       request->send(404);
