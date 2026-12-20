@@ -234,6 +234,21 @@ class H(BaseHTTPRequestHandler):
             if 'ringEnabled' in q: STATUS['ringEnabled'] = q['ringEnabled'][0] == 'on'
             if 'ignoreTouchRing' in q: STATUS['ignoreTouch'] = q['ignoreTouchRing'][0] == 'on'
             return self.j(STATUS)
+        if path == '/api/finger/unregistered':
+            used = {x['id'] for x in FINGERS}
+            total = STATUS['sensor'].get('templates', len(FINGERS))
+            extra = [i for i in range(1, 201) if i not in used][:max(0, total - len(FINGERS))]
+            return self.j(extra)
+        if path == '/api/finger/add':
+            fid = int(q.get('id', ['0'])[0] or 0)
+            name = q.get('name', [''])[0].strip()
+            if fid < 1 or fid > 200:
+                return self.send(400, b'invalid id', 'text/plain')
+            FINGERS[:] = [x for x in FINGERS if x['id'] != fid]
+            FINGERS.append(dict(id=fid, name=name, enabled=True, scheduled=False, active=True, windows=[]))
+            FINGERS.sort(key=lambda x: x['id'])
+            STATUS['fingerCount'] = len(FINGERS)
+            return self.j(FINGERS)
         if path == '/api/finger/policy':
             f = [x for x in FINGERS if x['id'] == int(q['id'][0])][0]
             if 'enabled' in q: f['enabled'] = q['enabled'][0] == '1'

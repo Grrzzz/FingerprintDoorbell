@@ -9,6 +9,7 @@
 
 #define FINGERPRINT_WRITENOTEPAD 0x18 // Write Notepad on sensor
 #define FINGERPRINT_READNOTEPAD 0x19 // Read Notepad from sensor
+#define FINGERPRINT_READINDEXTABLE 0x1F // Read template index table (256 slots per page)
 
 // colors of newer R503 sensors, not defined by the Adafruit library
 #ifndef FINGERPRINT_LED_GREEN
@@ -33,6 +34,7 @@ const int touchRingPin = 5;     // touch/wakeup pin connected to fingerprint sen
 
 enum class ScanResult { noFinger, matchFound, noMatchFound, error };
 enum class EnrollResult { ok, error };
+enum class AddExistingResult { ok, invalidId, notConnected, notOnSensor, storageFull };
 
 struct LedStyle {
   uint8_t color;    // R503 color value (FINGERPRINT_LED_*)
@@ -92,6 +94,7 @@ class FingerprintManager {
     void applyLed(const LedStyle& style);
     FingerPolicy policies[201];
     bool persistGroup(int id);          // writes the storage group that contains this fingerprint
+    bool storeFingerMetadata(int id, const String& name); // stores name and default policy in RAM and NVS
     void migrateLegacyStorage();       // older versions stored one key per fingerprint
     bool isInSchedule(const FingerPolicy& policy);
     bool gongEnabled = true; // when disabled the ring shows "on + red" (highest priority)
@@ -103,6 +106,7 @@ class FingerprintManager {
     bool enrollAborted();
     uint8_t writeNotepad(uint8_t pageNumber, const char *text, uint8_t length);
     uint8_t readNotepad(uint8_t pageNumber, char *text, uint8_t length);
+    uint8_t readIndexTable(uint8_t pageNumber, uint8_t *table);
     
 
 
@@ -112,6 +116,8 @@ class FingerprintManager {
     bool connect();
     Match scanFingerprint();
     NewFinger enrollFinger(int id, int numIterations, String name);
+    AddExistingResult addExistingFinger(int id, const String& name);
+    String getUnregisteredSensorSlotsJson();
     void deleteFinger(int id);
     void renameFinger(int id, String newName);
     String getFingerListAsHtmlOptionList();
