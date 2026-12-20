@@ -739,6 +739,58 @@ void startWebserver(){
       request->redirect("/");
     });
 
+    // list sensor slots (1-200) that have a template on the sensor but are missing from NVS
+    webServer.on("/api/finger/unregistered", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!fingerManager.connected) {
+        sendJson(request, "[]");
+        return;
+      }
+      if (!waitForMaintenanceMode()) {
+        request->send(409, "text/plain", "sensor busy, try again");
+        return;
+      }
+      String slots = fingerManager.getUnregisteredSensorSlotsJson();
+      currentMode = Mode::scan;
+      sendJson(request, slots);
+    });
+
+    // import an existing sensor template into NVS without running enrollment: /api/finger/add?id=1&name=Alice
+    webServer.on("/api/finger/add", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
+      int id = request->arg("id").toInt();
+      if (id < 1 || id > 200) {
+        request->send(400, "text/plain", "invalid id");
+        return;
+      }
+      if (!fingerManager.connected) {
+        request->send(503, "text/plain", "sensor not connected");
+        return;
+      }
+      if (!waitForMaintenanceMode()) {
+        request->send(409, "text/plain", "sensor busy, try again");
+        return;
+      }
+      String name = FingerprintManager::limitName(request->arg("name"));
+      AddExistingResult res = fingerManager.addExistingFinger(id, name);
+      currentMode = Mode::scan;
+      if (res == AddExistingResult::notOnSensor) {
+        request->send(404, "text/plain", String("No fingerprint found on sensor in slot #") + id);
+        return;
+      }
+      if (res == AddExistingResult::storageFull) {
+        request->send(507, "text/plain", "storage full");
+        return;
+      }
+      if (res != AddExistingResult::ok) {
+        request->send(400, "text/plain", "could not import fingerprint");
+        return;
+      }
+      notifyClients(String("Existing fingerprint #") + id + (name.length() ? " (" + name + ")" : "") + " imported from sensor.");
+      String list = fingerManager.getFingerListAsJson();
+      updateClientsFingerlist(list);
+      sendJson(request, list);
+    });
+
     // switch a fingerprint on/off or set its schedule: /api/finger/policy?id=1&enabled=0&scheduled=1&w=31,480,720,0;96,0,0,1
     // w = up to 4 windows "days,from,to,allDay" separated by ";" (days: bit 0 = Monday ... bit 6 = Sunday, times in minutes)
     webServer.on("/api/finger/policy", HTTP_GET, [](AsyncWebServerRequest *request){
