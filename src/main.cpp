@@ -18,7 +18,7 @@
 
 enum class Mode { scan, enroll, wificonfig, maintenance };
 
-const char* VersionInfo = "2.2.2 Grrzzz";
+const char* VersionInfo = "2.2.3 Grrzzz";
 
 // ===================================================================================================================
 // Caution: below are not the credentials for connecting to your home network, they are for the Access Point mode!!!
@@ -753,14 +753,14 @@ void startWebserver(){
       }
       String slots = fingerManager.getUnregisteredSensorSlotsJson();
       currentMode = Mode::scan;
-      if (slots.isEmpty()) { // empty = the sensor did not answer, "[]" = nothing to import
+      if (slots.isEmpty()) { // empty = the sensor did not answer, "[]" = nothing to recover
         request->send(502, "text/plain", "could not read the fingerprint list from the sensor");
         return;
       }
       sendJson(request, slots);
     });
 
-    // import an existing sensor template into NVS without running enrollment: /api/finger/add?id=1&name=Alice
+    // recover an existing sensor template into the list (NVS) without running enrollment: /api/finger/add?id=1&name=Alice
     webServer.on("/api/finger/add", HTTP_GET, [](AsyncWebServerRequest *request){
       if (!trusted(request)) return;
       int id = request->arg("id").toInt();
@@ -788,10 +788,10 @@ void startWebserver(){
         return;
       }
       if (res != AddExistingResult::ok) {
-        request->send(400, "text/plain", "could not import fingerprint");
+        request->send(400, "text/plain", "could not recover fingerprint");
         return;
       }
-      notifyClients(String("Existing fingerprint #") + id + (name.length() ? " (" + name + ")" : "") + " imported from sensor.");
+      notifyClients(String("Fingerprint #") + id + (name.length() ? " (" + name + ")" : "") + " recovered from the sensor.");
       String list = fingerManager.getFingerListAsJson();
       updateClientsFingerlist(list);
       sendJson(request, list);

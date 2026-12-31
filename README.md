@@ -184,7 +184,7 @@ The web interface uses a small API that you can use from scripts. There is no lo
 | `GET /api/led?setting=<name>&value=<n>` | change an LED setting (colors 1-7: red, blue, purple, green, yellow, cyan, white; animation 1-4: breathing, flashing, on, off) |
 | `GET /api/control?ignoreTouchRing=on\|off&ringEnabled=on\|off` | switch without restart |
 | `GET /api/finger/unregistered` | slots (1-200) that have a template on the sensor but are not in the fingerprint list, for example after a new ESP32 or an NVS reset; needs the token, answers 502 if the sensor does not answer |
-| `GET /api/finger/add?id=5&name=Alice` | import such a slot into the list without enrolling again (needs the token; 404 if the slot is empty on the sensor) |
+| `GET /api/finger/add?id=5&name=Alice` | recover such a slot into the list without enrolling again (needs the token; 404 if the slot is empty on the sensor) |
 | `GET /api/finger/policy?id=1&enabled=0&scheduled=1&w=31,480,720,0;96,0,0,1` | switch a fingerprint or set its schedule; `w` holds up to four windows `days,from,to,allDay` (days: bit 0 = Monday, times in minutes) |
 | `GET /api/storage` | usage of the settings flash area |
 | `GET /api/enroll/cancel` | cancel a running enrollment |

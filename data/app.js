@@ -1038,13 +1038,13 @@
     $('rnName').focus();
   }
 
-  // ---------- import existing sensor fingerprint ----------
+  // ---------- recover a fingerprint that is only on the sensor ----------
   function openImport() {
     $('btnImport').disabled = true;
     getJson('/api/finger/unregistered').then(function (ids) {
       $('btnImport').disabled = false;
       if (!ids || !ids.length) {
-        toast('No unregistered fingerprints found on sensor', true);
+        toast('No fingerprints to recover found on the sensor', true);
         return;
       }
       var sel = $('impSlot');
@@ -1074,7 +1074,7 @@
       renderFingers();
       loadStatus();
       $('dlgImport').close();
-      toast('Fingerprint imported');
+      toast('Fingerprint recovered');
     }).catch(function (e) { $('btnImportOk').disabled = false; fail(e); });
   }
 

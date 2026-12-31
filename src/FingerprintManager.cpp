@@ -854,7 +854,7 @@ String FingerprintManager::getUnregisteredSensorSlotsJson() {
     return "[]";
   uint8_t table[32];
   if (readIndexTable(0, table) != FINGERPRINT_OK)
-    return ""; // communication error, different from "[]" (nothing to import)
+    return ""; // communication error, different from "[]" (nothing to recover)
   String json = "[";
   bool first = true;
   for (int id = 1; id <= 200; id++) {
