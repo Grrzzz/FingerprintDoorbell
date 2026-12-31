@@ -41,6 +41,7 @@ struct AppSettings {
     int8_t gongOffSequence = 3;
     bool   haDiscovery = true; // publish Home Assistant MQTT discovery messages
     String haDiscoveryPrefix = "homeassistant";
+    String webPassword = "";   // empty = web interface without login
 };
 
 struct RingSettings {    

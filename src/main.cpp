@@ -90,10 +90,103 @@ String jsonEscape(const String& in) {
   return out;
 }
 
+// Optional password protection for the web interface and HTTP API (session cookie in RAM, disabled when webPassword is empty).
+static const int MAX_AUTH_SESSIONS = 4;
+static String authSessions[MAX_AUTH_SESSIONS];
+static int authSessionNext = 0;
+static int authFailedAttempts = 0;
+static unsigned long authLockUntilMs = 0;
+
+static bool constTimeEq(const String& a, const String& b) {
+  size_t la = a.length(), lb = b.length();
+  unsigned char diff = (unsigned char)(la != lb);
+  size_t n = la < lb ? la : lb;
+  for (size_t i = 0; i < n; i++)
+    diff |= (unsigned char)(a[i] ^ b[i]);
+  return diff == 0;
+}
+
+static bool authEnabled() {
+  return !settingsManager.getAppSettings().webPassword.isEmpty();
+}
+
+static String extractSessionCookie(AsyncWebServerRequest *request) {
+  if (!request->hasHeader("Cookie"))
+    return String();
+  String cookie = request->header("Cookie");
+  int pos = 0;
+  while (pos < (int)cookie.length()) {
+    while (pos < (int)cookie.length() && (cookie[pos] == ' ' || cookie[pos] == ';')) pos++;
+    int end = cookie.indexOf(';', pos);
+    if (end < 0) end = cookie.length();
+    String part = cookie.substring(pos, end);
+    if (part.startsWith("fd_session="))
+      return part.substring(11);
+    pos = end + 1;
+  }
+  return String();
+}
+
+static bool isAuthenticated(AsyncWebServerRequest *request) {
+  if (!authEnabled())
+    return true;
+  String sid = extractSessionCookie(request);
+  if (sid.isEmpty())
+    return false;
+  for (int i = 0; i < MAX_AUTH_SESSIONS; i++) {
+    if (!authSessions[i].isEmpty() && constTimeEq(sid, authSessions[i]))
+      return true;
+  }
+  return false;
+}
+
+static bool authorized(AsyncWebServerRequest *request) {
+  if (isAuthenticated(request))
+    return true;
+  AsyncWebServerResponse *response = request->beginResponse(401, "application/json", "{\"authRequired\":true}");
+  response->addHeader("Cache-Control", "no-store");
+  request->send(response);
+  return false;
+}
+
+static String createAuthSession() {
+  char buf[33];
+  snprintf(buf, sizeof(buf), "%08lx%08lx%08lx%08lx",
+           (unsigned long)esp_random(), (unsigned long)esp_random(),
+           (unsigned long)esp_random(), (unsigned long)esp_random());
+  String sid(buf);
+  authSessions[authSessionNext] = sid;
+  authSessionNext = (authSessionNext + 1) % MAX_AUTH_SESSIONS;
+  return sid;
+}
+
+static void clearAuthSession(const String& sid) {
+  if (sid.isEmpty()) return;
+  for (int i = 0; i < MAX_AUTH_SESSIONS; i++) {
+    if (!authSessions[i].isEmpty() && constTimeEq(sid, authSessions[i]))
+      authSessions[i] = "";
+  }
+}
+
+static void clearAllAuthSessions() {
+  for (int i = 0; i < MAX_AUTH_SESSIONS; i++)
+    authSessions[i] = "";
+  authSessionNext = 0;
+}
+
+static void setSessionCookie(AsyncWebServerResponse *response, const String& sid, bool clear = false) {
+  if (clear)
+    response->addHeader("Set-Cookie", "fd_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax");
+  else
+    response->addHeader("Set-Cookie", "fd_session=" + sid + "; Path=/; HttpOnly; SameSite=Lax");
+}
+
 // Everything that changes something needs the token that /api/status hands out. A web page on another site
 // (form, image, link) can send requests to the device but cannot read the token, so it cannot forge them.
 static String csrfToken;
 static bool trusted(AsyncWebServerRequest *request) {
+  if (!authorized(request))
+    return false;
   if (csrfToken.length() && request->arg("token") == csrfToken)
     return true;
   request->send(403, "text/plain", "missing or wrong token (read it from /api/status)");
@@ -232,6 +325,7 @@ String getStatusJson() {
   json += String(",\"ignoreTouch\":") + (fingerManager.getIgnoreTouchRing() ? "true" : "false");
   json += String(",\"ringEnabled\":") + (settingsManager.getRingSettings().ringEnabled ? "true" : "false");
   json += ",\"fingerCount\":" + String(fingerManager.getFingerCount());
+  json += String(",\"authEnabled\":") + (authEnabled() ? "true" : "false");
   json += ",\"token\":\"" + csrfToken + "\"";
   json += ",\"update\":" + selfUpdateStatusJson();
   {
@@ -314,6 +408,8 @@ String getSettingsJson() {
   json += ",\"dns\":\"" + jsonEscape(w.dns) + "\"";
   json += ",\"txPower\":" + String(w.txPower);
   json += String(",\"modemSleep\":") + (w.modemSleep ? "true" : "false");
+  json += String(",\"webAuthEnabled\":") + (!s.webPassword.isEmpty() ? "true" : "false");
+  json += String(",\"webPassword\":\"") + (s.webPassword.isEmpty() ? "" : "********") + "\"";
   return json + "}";
 }
 
@@ -586,6 +682,12 @@ void startWebserver(){
           settings.password = request->arg("password");
         settings.staticIp = false; // the config portal is the rescue path: back to DHCP
         settingsManager.saveWifiSettings(settings);
+        if (request->hasArg("resetWebPassword")) {
+          AppSettings app = settingsManager.getAppSettings();
+          app.webPassword = "";
+          settingsManager.saveAppSettings(app);
+          clearAllAuthSessions();
+        }
         shouldReboot = true;
       }
       request->redirect("/");
@@ -614,6 +716,9 @@ void startWebserver(){
       // and set reconnect delay to 1 second
       client->send(getLogMessagesAsHtml().c_str(),"message",millis(),1000);
     });
+    events.authorizeConnect([](AsyncWebServerRequest *request){
+      return isAuthenticated(request);
+    });
     webServer.addHandler(&events);
 
     
@@ -622,21 +727,108 @@ void startWebserver(){
       serveFile(request, "/app.html", "text/html");
     });
 
+    // Authentication endpoints (POST so passwords never appear in URLs)
+    webServer.on("/api/login", HTTP_POST, [](AsyncWebServerRequest *request){
+      if (!authEnabled()) {
+        sendJson(request, "{\"ok\":true}");
+        return;
+      }
+      unsigned long now = millis();
+      if (authLockUntilMs != 0 && (long)(authLockUntilMs - now) > 0) {
+        unsigned long secs = ((authLockUntilMs - now) + 999) / 1000;
+        AsyncWebServerResponse *res = request->beginResponse(429, "application/json",
+            "{\"error\":\"Too many failed attempts. Try again in " + String(secs) + " s.\"}");
+        res->addHeader("Cache-Control", "no-store");
+        request->send(res);
+        return;
+      }
+      String pw = request->arg("password");
+      if (constTimeEq(pw, settingsManager.getAppSettings().webPassword)) {
+        authFailedAttempts = 0;
+        authLockUntilMs = 0;
+        String sid = createAuthSession();
+        AsyncWebServerResponse *res = request->beginResponse(200, "application/json", "{\"ok\":true}");
+        res->addHeader("Cache-Control", "no-store");
+        setSessionCookie(res, sid, false);
+        request->send(res);
+      } else {
+        authFailedAttempts++;
+        if (authFailedAttempts >= 5) {
+          authLockUntilMs = millis() + 30000ul;
+          authFailedAttempts = 0;
+        }
+        AsyncWebServerResponse *res = request->beginResponse(401, "application/json", "{\"error\":\"Wrong password\"}");
+        res->addHeader("Cache-Control", "no-store");
+        request->send(res);
+      }
+    });
+
+    webServer.on("/api/logout", HTTP_POST, [](AsyncWebServerRequest *request){
+      clearAuthSession(extractSessionCookie(request));
+      AsyncWebServerResponse *res = request->beginResponse(200, "application/json", "{\"ok\":true}");
+      res->addHeader("Cache-Control", "no-store");
+      setSessionCookie(res, "", true);
+      request->send(res);
+    });
+
+    webServer.on("/api/auth/password", HTTP_POST, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
+      bool enable = request->arg("enabled") == "1";
+      String pw = request->arg("password");
+      AppSettings settings = settingsManager.getAppSettings();
+      if (!enable) {
+        settings.webPassword = "";
+        settingsManager.saveAppSettings(settings);
+        clearAllAuthSessions();
+        notifyClients("Web interface password protection disabled.");
+        AsyncWebServerResponse *res = request->beginResponse(200, "application/json", "{\"ok\":true,\"authEnabled\":false}");
+        res->addHeader("Cache-Control", "no-store");
+        setSessionCookie(res, "", true);
+        request->send(res);
+        return;
+      }
+      if (pw == "********") {
+        if (settings.webPassword.isEmpty()) {
+          request->send(400, "application/json", "{\"error\":\"password required\"}");
+          return;
+        }
+        sendJson(request, "{\"ok\":true,\"authEnabled\":true}");
+        return;
+      }
+      if (pw.isEmpty()) {
+        request->send(400, "application/json", "{\"error\":\"password required\"}");
+        return;
+      }
+      settings.webPassword = pw;
+      settingsManager.saveAppSettings(settings);
+      clearAllAuthSessions();
+      String sid = createAuthSession(); // keep the caller signed in
+      notifyClients("Web interface password updated.");
+      AsyncWebServerResponse *res = request->beginResponse(200, "application/json", "{\"ok\":true,\"authEnabled\":true}");
+      res->addHeader("Cache-Control", "no-store");
+      setSessionCookie(res, sid, false);
+      request->send(res);
+    });
+
     // JSON API used by the web interface
     webServer.on("/api/status", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!authorized(request)) return;
       sendJson(request, getStatusJson());
     });
 
     webServer.on("/api/fingerprints", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!authorized(request)) return;
       sendJson(request, fingerManager.getFingerListAsJson());
     });
 
     webServer.on("/api/settings", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!authorized(request)) return;
       sendJson(request, getSettingsJson());
     });
 
     // Wi-Fi scan: the first call starts an async scan, later calls return {"running":true} until the result is there
     webServer.on("/api/wifi/scan", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!authorized(request)) return;
       int n = WiFi.scanComplete();
       if (n == WIFI_SCAN_FAILED) {
         WiFi.scanNetworks(true);
@@ -794,6 +986,11 @@ void startWebserver(){
 
     // manual update: POST update.zip (or firmware.bin) to /api/update/upload (the one POST endpoint, it carries a file)
     webServer.on("/api/update/upload", HTTP_POST, [](AsyncWebServerRequest *request){
+      if (!isAuthenticated(request)) {
+        if (request->_tempObject) { free(request->_tempObject); request->_tempObject = nullptr; }
+        request->send(401, "application/json", "{\"authRequired\":true}");
+        return;
+      }
       if (csrfToken.isEmpty() || request->arg("token") != csrfToken) {
         if (request->_tempObject) { free(request->_tempObject); request->_tempObject = nullptr; }
         request->send(403, "text/plain", "missing or wrong token (read it from /api/status)");
@@ -807,6 +1004,7 @@ void startWebserver(){
       shouldReboot = true;
     }, [](AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool final){
       if (request->_tempObject) return; // an earlier chunk failed, skip the rest
+      if (!isAuthenticated(request)) { request->_tempObject = strdup("authentication required"); return; }
       if (csrfToken.isEmpty() || request->arg("token") != csrfToken) { request->_tempObject = strdup("missing or wrong token"); return; }
       String error;
       if (index == 0 && currentMode == Mode::enroll) error = "finish or cancel the enrollment first";
@@ -815,6 +1013,7 @@ void startWebserver(){
     });
     // how the flash area for names, schedules and settings is used (for the chart on the System page)
     webServer.on("/api/storage", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!authorized(request)) return;
       sendJson(request, fingerManager.storageDetailsJson());
     });
 

@@ -6,7 +6,7 @@
   <meta name="color-scheme" content="light dark">
   <link rel="icon" href="data:,">
   <script>(function(){var m="auto";try{m=localStorage.getItem("theme")||"auto";}catch(e){}var d=m==="dark"||(m!=="light"&&window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches);document.documentElement.classList.add(d?"dark":"light");})();</script>
-  <link rel="stylesheet" href="/style.css?v=91">
+  <link rel="stylesheet" href="/style.css?v=97">
 </head>
 <body>
 	<main class="center-page">
@@ -45,6 +45,14 @@
 				<label for="hostname">Hostname</label>
 				<input id="hostname" name="hostname" type="text" placeholder="Hostname of your FingerprintDoorbell" value="%HOSTNAME%" required>
 				<span class="hint">The name under which this device is available in your network. Also used in the title of the web interface.<br>Hint: just leave it "FingerprintDoorbell" unless you have multiple devices and want to differentiate between them.</span>
+			</div>
+
+			<div class="field">
+				<label style="display:flex;align-items:center;gap:8px;cursor:pointer">
+					<input id="resetWebPassword" name="resetWebPassword" type="checkbox" value="1" style="width:auto">
+					Reset web interface password
+				</label>
+				<span class="hint">Check this to disable the web interface password if you forgot it.</span>
 			</div>
 
 			<div class="actions">
