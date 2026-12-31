@@ -564,11 +564,6 @@ NewFinger FingerprintManager::enrollFinger(int id, int numIterations, String nam
     // save to prefs
     storeFingerMetadata(id, name);
     finger.getTemplateCount();
-
-
-
-
-
   } else if (newFinger.returnCode == FINGERPRINT_PACKETRECIEVEERR) {
     Serial.println("Communication error");
     return newFinger;
@@ -859,7 +854,7 @@ String FingerprintManager::getUnregisteredSensorSlotsJson() {
     return "[]";
   uint8_t table[32];
   if (readIndexTable(0, table) != FINGERPRINT_OK)
-    return "[]";
+    return ""; // communication error, different from "[]" (nothing to import)
   String json = "[";
   bool first = true;
   for (int id = 1; id <= 200; id++) {

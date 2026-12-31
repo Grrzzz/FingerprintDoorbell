@@ -740,7 +740,9 @@ void startWebserver(){
     });
 
     // list sensor slots (1-200) that have a template on the sensor but are missing from NVS
+    // needs the token: it pauses fingerprint detection while the sensor is read
     webServer.on("/api/finger/unregistered", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
       if (!fingerManager.connected) {
         sendJson(request, "[]");
         return;
@@ -751,6 +753,10 @@ void startWebserver(){
       }
       String slots = fingerManager.getUnregisteredSensorSlotsJson();
       currentMode = Mode::scan;
+      if (slots.isEmpty()) { // empty = the sensor did not answer, "[]" = nothing to import
+        request->send(502, "text/plain", "could not read the fingerprint list from the sensor");
+        return;
+      }
       sendJson(request, slots);
     });
 

@@ -51,7 +51,7 @@ STATUS = {
     'ip': '192.168.1.50', 'heap': 218000, 'mode': 'scan', 'sensorConnected': True, 'pairingValid': True, 'mqtt': 'connected',
     'mqttServer': 'mqtt.example.local:1883', 'haDiscovery': True, 'ignoreTouch': False, 'ringEnabled': True, 'fingerCount': len(FINGERS),
     'storage': {'used': 230, 'total': 630},
-    'sensor': {'capacity': 200, 'security': 3, 'templates': 12, 'packetLen': 128, 'baud': 57600, 'status': 12, 'address': 4294967295},
+    'sensor': {'capacity': 200, 'security': 3, 'templates': int(os.environ.get('MOCK_TEMPLATES', 12)), 'packetLen': 128, 'baud': 57600, 'status': 12, 'address': 4294967295},
     'sys': {'chip': 'ESP32', 'rev': 1, 'cores': 2, 'mhz': 240, 'flash': 4194304, 'heapMin': 152000, 'heapBlock': 110000, 'heapTotal': 295000, 'temp': 47.5,
             'sdk': 'v3.3.5', 'build': 'Nov 17 2026 10:00:00', 'mac': 'AA:BB:CC:00:11:22', 'channel': 6, 'gateway': '192.168.1.1',
             'netmask': '255.255.255.0', 'dns': '192.168.1.1', 'bssid': 'DE:AD:BE:EF:00:01'}, 'token': 'mocktoken', 'clock': {'day': 1, 'min': 14 * 60 + 32, 'iso': '2026-11-17T14:32:09+0100'},
