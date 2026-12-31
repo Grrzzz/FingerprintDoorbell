@@ -43,6 +43,11 @@ String logMessages[logMessagesCount]; // log messages, 0=most recent log message
 bool shouldReboot = false;
 bool gongRequested = false; // set by MQTT button, handled in loop()
 unsigned long wifiReconnectPreviousMillis = 0;
+unsigned long wifiWeakSince = 0;        // since when the signal is weaker than wifiWeakRssi (0 = not weak)
+unsigned long wifiRoamPreviousMillis = 0; // last time the device reconnected because of a weak signal
+const int wifiWeakRssi = -80;           // dBm
+const unsigned long wifiWeakMillis = 5ul * 60 * 1000;      // weak for this long before reconnecting
+const unsigned long wifiRoamPauseMillis = 30ul * 60 * 1000; // and at most once in this time
 unsigned long mqttReconnectPreviousMillis = 0;
 unsigned long mqttStatusPreviousMillis = 0;
 const unsigned long mqttStatusIntervalMillis = 60000ul; // interval for publishing uptime, rssi, ...
@@ -494,6 +499,9 @@ bool initWifi() {
     WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE); // DHCP
   }
   WiFi.setHostname(wifiSettings.hostname.c_str()); //define hostname
+  // connect to the access point with the strongest signal, not to the first one found (matters with several access points / mesh)
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   // Weak supply (for example a 24 V step-down converter without enough buffering): the radio at full power
   // and without modem sleep can pull the 3.3 V rail down (brownout) and the device restarts in a loop.
   // After a brownout reset the radio runs in a gentle mode (lower transmit power, modem sleep) so the device still comes up.
@@ -1440,6 +1448,23 @@ void loop()
       WiFi.disconnect();
       WiFi.reconnect();
       wifiReconnectPreviousMillis = currentMillis;
+    }
+
+    // weak signal for a longer time: reconnect, the scan on connect picks the strongest access point
+    // (if this one is the strongest the device simply connects to it again; at most once in 30 minutes, never during an update or enrollment)
+    if (WiFi.status() == WL_CONNECTED && WiFi.RSSI() < wifiWeakRssi) {
+      if (wifiWeakSince == 0) wifiWeakSince = currentMillis ? currentMillis : 1;
+      if (currentMillis - wifiWeakSince >= wifiWeakMillis
+          && (wifiRoamPreviousMillis == 0 || currentMillis - wifiRoamPreviousMillis >= wifiRoamPauseMillis)
+          && currentMode == Mode::scan && !selfUpdateRunning()) {
+        Serial.printf("Wi-Fi signal weak (%d dBm) for a while, reconnecting to look for a stronger access point\n", WiFi.RSSI());
+        WiFi.disconnect();
+        WiFi.reconnect();
+        wifiRoamPreviousMillis = currentMillis ? currentMillis : 1;
+        wifiWeakSince = 0;
+      }
+    } else {
+      wifiWeakSince = 0;
     }
 
     // reconnect mqtt if down
