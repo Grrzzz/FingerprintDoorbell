@@ -338,6 +338,19 @@ bool FingerprintManager::persistGroup(int id) {
   return ok;
 }
 
+bool FingerprintManager::storeFingerMetadata(int id, const String& name) {
+  if (id < 1 || id > 200) return false;
+  String prevName = fingerList[id];
+  FingerPolicy prevPolicy = policies[id];
+  fingerList[id] = limitName(name);
+  policies[id] = FingerPolicy(); // the slot may have been used before
+  if (persistGroup(id))
+    return true;
+  fingerList[id] = prevName;
+  policies[id] = prevPolicy;
+  return false;
+}
+
 void FingerprintManager::migrateLegacyStorage() {
   Preferences oldNames, oldPolicies;
   if (oldNames.begin("fingerList", true)) {
@@ -549,9 +562,11 @@ NewFinger FingerprintManager::enrollFinger(int id, int numIterations, String nam
     Serial.println("Stored!");
     newFinger.enrollResult = EnrollResult::ok;
     // save to prefs
-        fingerList[id] = limitName(name);
-    policies[id] = FingerPolicy(); // the slot may have been used before
-    persistGroup(id);
+    storeFingerMetadata(id, name);
+    finger.getTemplateCount();
+
+
+
 
 
   } else if (newFinger.returnCode == FINGERPRINT_PACKETRECIEVEERR) {
@@ -575,6 +590,18 @@ NewFinger FingerprintManager::enrollFinger(int id, int numIterations, String nam
 }
 
 
+AddExistingResult FingerprintManager::addExistingFinger(int id, const String& name) {
+  if (id < 1 || id > 200)
+    return AddExistingResult::invalidId;
+  if (!connected)
+    return AddExistingResult::notConnected;
+  if (finger.loadModel(id) != FINGERPRINT_OK)
+    return AddExistingResult::notOnSensor;
+  if (!storeFingerMetadata(id, name))
+    return AddExistingResult::storageFull;
+  return AddExistingResult::ok;
+}
+
 void FingerprintManager::deleteFinger(int id) {
           
   if ((id > 0) && (id <= 200)) {
@@ -587,6 +614,7 @@ void FingerprintManager::deleteFinger(int id) {
             fingerList[id] = "@empty";
       policies[id] = FingerPolicy();
       persistGroup(id);
+      finger.getTemplateCount();
       Serial.println(String("Finger template #") + id + " deleted from sensor and prefs.");
 
     }
@@ -756,6 +784,7 @@ bool FingerprintManager::deleteAll() {
       fingerList[i] = String("@empty");
       policies[i] = FingerPolicy();
     }
+    finger.getTemplateCount();
     return rc;
   }
   else
@@ -809,6 +838,39 @@ uint8_t FingerprintManager::readNotepad(uint8_t pageNumber, char *text, uint8_t 
 
 }
 
+
+uint8_t FingerprintManager::readIndexTable(uint8_t pageNumber, uint8_t *table) {
+  uint8_t data[2] = { FINGERPRINT_READINDEXTABLE, pageNumber };
+  Adafruit_Fingerprint_Packet packet(FINGERPRINT_COMMANDPACKET, sizeof(data), data);
+  finger.writeStructuredPacket(packet);
+  if (finger.getStructuredPacket(&packet) != FINGERPRINT_OK)
+    return FINGERPRINT_PACKETRECIEVEERR;
+  if (packet.type != FINGERPRINT_ACKPACKET)
+    return FINGERPRINT_PACKETRECIEVEERR;
+  if (packet.data[0] == FINGERPRINT_OK) {
+    for (uint8_t i = 0; i < 32; i++)
+      table[i] = packet.data[i + 1];
+  }
+  return packet.data[0];
+}
+
+String FingerprintManager::getUnregisteredSensorSlotsJson() {
+  if (!connected)
+    return "[]";
+  uint8_t table[32];
+  if (readIndexTable(0, table) != FINGERPRINT_OK)
+    return "[]";
+  String json = "[";
+  bool first = true;
+  for (int id = 1; id <= 200; id++) {
+    if ((table[id / 8] & (1 << (id % 8))) && fingerList[id].compareTo("@empty") == 0) {
+      if (!first) json += ",";
+      json += String(id);
+      first = false;
+    }
+  }
+  return json + "]";
+}
 
 String FingerprintManager::getPairingCode() {
   char buffer[33];

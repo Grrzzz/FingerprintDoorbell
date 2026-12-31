@@ -576,6 +576,7 @@
 
     $('tFingers').textContent = String(st.fingerCount);
     $('tFingers').appendChild(el('small', 'stat-of', '/ 200'));
+    updateFingerHeader();
     $('tUptime').textContent = fmtUptime(st.uptime);
     $('tIp').textContent = st.ip;
     renderBars('#tRssiSvg .bar', st.rssi, 'tRssi');
@@ -911,13 +912,25 @@
     $('dlgSchedule').showModal();
   }
 
+  function sensorTemplateCount() {
+    return st && st.sensorConnected && st.sensor && typeof st.sensor.templates === 'number' ? st.sensor.templates : null;
+  }
+
+  function updateFingerHeader() {
+    var tpl = sensorTemplateCount();
+    $('btnImport').hidden = !(tpl !== null && tpl > fingers.length);
+    if (($('fpSearch').value || '').trim()) return;
+    var manualOff = fingers.filter(function (f) { return !f.scheduled && f.enabled === false; }).length;
+    var plans = fingers.filter(function (f) { return f.scheduled; }).length;
+    var sensorNote = (tpl !== null && tpl !== fingers.length) ? ' · ' + tpl + ' on sensor' : '';
+    $('fpSub').textContent = fingers.length + ' of 200 slots used · ' + manualOff + ' manually disabled · ' + plans + ' schedule' + (plans === 1 ? '' : 's') + ' active' + sensorNote;
+  }
+
   function renderFingers() {
     hideWeekTip();
     var grid = $('fingerGrid');
     grid.textContent = '';
-    var manualOff = fingers.filter(function (f) { return !f.scheduled && f.enabled === false; }).length;
-    var plans = fingers.filter(function (f) { return f.scheduled; }).length;
-    $('fpSub').textContent = fingers.length + ' of 200 slots used · ' + manualOff + ' manually disabled · ' + plans + ' schedule' + (plans === 1 ? '' : 's') + ' active';
+    updateFingerHeader();
     if (!fingers.length) {
       var empty = el('div', 'card empty-state');
       var svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -1023,6 +1036,46 @@
     };
     $('dlgRename').showModal();
     $('rnName').focus();
+  }
+
+  // ---------- import existing sensor fingerprint ----------
+  function openImport() {
+    $('btnImport').disabled = true;
+    getJson('/api/finger/unregistered').then(function (ids) {
+      $('btnImport').disabled = false;
+      if (!ids || !ids.length) {
+        toast('No unregistered fingerprints found on sensor', true);
+        return;
+      }
+      var sel = $('impSlot');
+      sel.textContent = '';
+      ids.forEach(function (id) {
+        var opt = el('option', '', '#' + id);
+        opt.value = String(id);
+        sel.appendChild(opt);
+      });
+      $('impName').value = '';
+      $('dlgImport').showModal();
+      $('impName').focus();
+    }).catch(function (e) { $('btnImport').disabled = false; fail(e); });
+  }
+
+  function submitImport() {
+    var slot = parseInt($('impSlot').value, 10);
+    if (!(slot >= 1 && slot <= 200)) { toast('Select a valid slot', true); return; }
+    var q = '/api/finger/add?id=' + slot + '&name=' + encodeURIComponent($('impName').value.trim());
+    $('btnImportOk').disabled = true;
+    fetch(tok(q), { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) return r.text().then(function (t) { throw new Error(t || 'HTTP ' + r.status); });
+      return r.json();
+    }).then(function (list) {
+      $('btnImportOk').disabled = false;
+      fingers = normalizeFingers(list);
+      renderFingers();
+      loadStatus();
+      $('dlgImport').close();
+      toast('Fingerprint imported');
+    }).catch(function (e) { $('btnImportOk').disabled = false; fail(e); });
   }
 
   // ---------- enrollment ----------
@@ -1582,6 +1635,8 @@
     $('btnCheckUpdate').onclick = function () { checkUpdate(true); };
     $('fpSearch').oninput = function () { renderFingers(); };
     $('btnAdd').onclick = openEnroll;
+    $('btnImport').onclick = openImport;
+    $('btnImportOk').onclick = submitImport;
     $('btnEnrollStart').onclick = startEnroll;
     $('btnEnrollDone').onclick = function () { $('dlgEnroll').close(); };
     // closing the dialog (X, Esc, backdrop) while an enrollment is running cancels it on the device

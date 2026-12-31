@@ -180,6 +180,7 @@
           <div class="sys-bar">
             <input type="text" id="fpSearch" placeholder="Filter fingerprints" autocomplete="off" aria-label="Filter fingerprints">
             <span class="sys-grow"></span>
+            <button class="button" type="button" id="btnImport" hidden>Import finger</button>
             <button class="button btn-action" type="button" id="btnAdd"><svg><use href="#i-plus"/></svg>Add fingerprint</button>
           </div>
         </div>
@@ -466,6 +467,19 @@
   </div>
 </dialog>
 
+<!-- import existing fingerprint dialog -->
+<dialog id="dlgImport">
+  <div class="dlg-body">
+    <h2>Import fingerprint</h2>
+    <p class="sub">Import an existing fingerprint from the sensor without enrolling it again. Only use this when connecting an already enrolled sensor to a new ESP.</p>
+    <div class="row">
+      <div class="field"><label for="impSlot">Memory slot</label><select id="impSlot"></select></div>
+      <div class="field"><label for="impName">Name</label><input id="impName" type="text" maxlength="48" placeholder="optional" autocomplete="off"></div>
+    </div>
+    <div class="dlg-actions"><button class="button" data-close>Cancel</button><button class="button btn-action" id="btnImportOk">Import finger</button></div>
+  </div>
+</dialog>
+
 <!-- rename dialog -->
 <dialog id="dlgSchedule">
   <div class="dlg-body">
@@ -511,6 +525,6 @@
 <div id="toast"></div>
 <div class="overlay" id="overlay" hidden><div><div class="spinner"></div><h2 id="ovTitle">Restarting&hellip;</h2><p id="ovText">The page reloads automatically.</p><div class="ov-bar" id="ovBarWrap" hidden><i id="ovBar"></i></div></div></div>
 
-<script src="/app.js?v=96"></script>
+<script src="/app.js?v=97"></script>
 </body>
 </html>
