@@ -51,7 +51,7 @@ STATUS = {
     'ip': '192.168.1.50', 'heap': 218000, 'mode': 'scan', 'sensorConnected': True, 'pairingValid': True, 'mqtt': 'connected',
     'mqttServer': 'mqtt.example.local:1883', 'haDiscovery': True, 'ignoreTouch': False, 'ringEnabled': True, 'fingerCount': len(FINGERS),
     'storage': {'used': 230, 'total': 630}, 'authEnabled': False,
-    'sensor': {'capacity': 200, 'security': 3, 'templates': 12, 'packetLen': 128, 'baud': 57600, 'status': 12, 'address': 4294967295},
+    'sensor': {'capacity': 200, 'security': 3, 'templates': int(os.environ.get('MOCK_TEMPLATES', 12)), 'packetLen': 128, 'baud': 57600, 'status': 12, 'address': 4294967295},
     'sys': {'chip': 'ESP32', 'rev': 1, 'cores': 2, 'mhz': 240, 'flash': 4194304, 'heapMin': 152000, 'heapBlock': 110000, 'heapTotal': 295000, 'temp': 47.5,
             'sdk': 'v3.3.5', 'build': 'Nov 17 2026 10:00:00', 'mac': 'AA:BB:CC:00:11:22', 'channel': 6, 'gateway': '192.168.1.1',
             'netmask': '255.255.255.0', 'dns': '192.168.1.1', 'bssid': 'DE:AD:BE:EF:00:01'}, 'token': 'mocktoken', 'clock': {'day': 1, 'min': 14 * 60 + 32, 'iso': '2026-11-17T14:32:09+0100'},
@@ -288,6 +288,21 @@ class H(BaseHTTPRequestHandler):
             if 'ringEnabled' in q: STATUS['ringEnabled'] = q['ringEnabled'][0] == 'on'
             if 'ignoreTouchRing' in q: STATUS['ignoreTouch'] = q['ignoreTouchRing'][0] == 'on'
             return self.j(STATUS)
+        if path == '/api/finger/unregistered':
+            used = {x['id'] for x in FINGERS}
+            total = STATUS['sensor'].get('templates', len(FINGERS))
+            extra = [i for i in range(1, 201) if i not in used][:max(0, total - len(FINGERS))]
+            return self.j(extra)
+        if path == '/api/finger/add':
+            fid = int(q.get('id', ['0'])[0] or 0)
+            name = q.get('name', [''])[0].strip()
+            if fid < 1 or fid > 200:
+                return self.send(400, b'invalid id', 'text/plain')
+            FINGERS[:] = [x for x in FINGERS if x['id'] != fid]
+            FINGERS.append(dict(id=fid, name=name, enabled=True, scheduled=False, active=True, windows=[]))
+            FINGERS.sort(key=lambda x: x['id'])
+            STATUS['fingerCount'] = len(FINGERS)
+            return self.j(FINGERS)
         if path == '/api/finger/policy':
             f = [x for x in FINGERS if x['id'] == int(q['id'][0])][0]
             if 'enabled' in q: f['enabled'] = q['enabled'][0] == '1'

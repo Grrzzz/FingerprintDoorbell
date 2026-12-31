@@ -18,7 +18,7 @@
 
 enum class Mode { scan, enroll, wificonfig, maintenance };
 
-const char* VersionInfo = "2.2.2 Grrzzz";
+const char* VersionInfo = "2.2.3 Grrzzz";
 
 // ===================================================================================================================
 // Caution: below are not the credentials for connecting to your home network, they are for the Access Point mode!!!
@@ -43,6 +43,11 @@ String logMessages[logMessagesCount]; // log messages, 0=most recent log message
 bool shouldReboot = false;
 bool gongRequested = false; // set by MQTT button, handled in loop()
 unsigned long wifiReconnectPreviousMillis = 0;
+unsigned long wifiWeakSince = 0;        // since when the signal is weaker than wifiWeakRssi (0 = not weak)
+unsigned long wifiRoamPreviousMillis = 0; // last time the device reconnected because of a weak signal
+const int wifiWeakRssi = -80;           // dBm
+const unsigned long wifiWeakMillis = 5ul * 60 * 1000;      // weak for this long before reconnecting
+const unsigned long wifiRoamPauseMillis = 30ul * 60 * 1000; // and at most once in this time
 unsigned long mqttReconnectPreviousMillis = 0;
 unsigned long mqttStatusPreviousMillis = 0;
 const unsigned long mqttStatusIntervalMillis = 60000ul; // interval for publishing uptime, rssi, ...
@@ -590,6 +595,9 @@ bool initWifi() {
     WiFi.config(INADDR_NONE, INADDR_NONE, INADDR_NONE, INADDR_NONE); // DHCP
   }
   WiFi.setHostname(wifiSettings.hostname.c_str()); //define hostname
+  // connect to the access point with the strongest signal, not to the first one found (matters with several access points / mesh)
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
   // Weak supply (for example a 24 V step-down converter without enough buffering): the radio at full power
   // and without modem sleep can pull the 3.3 V rail down (brownout) and the device restarts in a loop.
   // After a brownout reset the radio runs in a gentle mode (lower transmit power, modem sleep) so the device still comes up.
@@ -929,6 +937,64 @@ void startWebserver(){
         currentMode = Mode::enroll;
       }
       request->redirect("/");
+    });
+
+    // list sensor slots (1-200) that have a template on the sensor but are missing from NVS
+    // needs the token: it pauses fingerprint detection while the sensor is read
+    webServer.on("/api/finger/unregistered", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
+      if (!fingerManager.connected) {
+        sendJson(request, "[]");
+        return;
+      }
+      if (!waitForMaintenanceMode()) {
+        request->send(409, "text/plain", "sensor busy, try again");
+        return;
+      }
+      String slots = fingerManager.getUnregisteredSensorSlotsJson();
+      currentMode = Mode::scan;
+      if (slots.isEmpty()) { // empty = the sensor did not answer, "[]" = nothing to recover
+        request->send(502, "text/plain", "could not read the fingerprint list from the sensor");
+        return;
+      }
+      sendJson(request, slots);
+    });
+
+    // recover an existing sensor template into the list (NVS) without running enrollment: /api/finger/add?id=1&name=Alice
+    webServer.on("/api/finger/add", HTTP_GET, [](AsyncWebServerRequest *request){
+      if (!trusted(request)) return;
+      int id = request->arg("id").toInt();
+      if (id < 1 || id > 200) {
+        request->send(400, "text/plain", "invalid id");
+        return;
+      }
+      if (!fingerManager.connected) {
+        request->send(503, "text/plain", "sensor not connected");
+        return;
+      }
+      if (!waitForMaintenanceMode()) {
+        request->send(409, "text/plain", "sensor busy, try again");
+        return;
+      }
+      String name = FingerprintManager::limitName(request->arg("name"));
+      AddExistingResult res = fingerManager.addExistingFinger(id, name);
+      currentMode = Mode::scan;
+      if (res == AddExistingResult::notOnSensor) {
+        request->send(404, "text/plain", String("No fingerprint found on sensor in slot #") + id);
+        return;
+      }
+      if (res == AddExistingResult::storageFull) {
+        request->send(507, "text/plain", "storage full");
+        return;
+      }
+      if (res != AddExistingResult::ok) {
+        request->send(400, "text/plain", "could not recover fingerprint");
+        return;
+      }
+      notifyClients(String("Fingerprint #") + id + (name.length() ? " (" + name + ")" : "") + " recovered from the sensor.");
+      String list = fingerManager.getFingerListAsJson();
+      updateClientsFingerlist(list);
+      sendJson(request, list);
     });
 
     // switch a fingerprint on/off or set its schedule: /api/finger/policy?id=1&enabled=0&scheduled=1&w=31,480,720,0;96,0,0,1
@@ -1581,6 +1647,23 @@ void loop()
       WiFi.disconnect();
       WiFi.reconnect();
       wifiReconnectPreviousMillis = currentMillis;
+    }
+
+    // weak signal for a longer time: reconnect, the scan on connect picks the strongest access point
+    // (if this one is the strongest the device simply connects to it again; at most once in 30 minutes, never during an update or enrollment)
+    if (WiFi.status() == WL_CONNECTED && WiFi.RSSI() < wifiWeakRssi) {
+      if (wifiWeakSince == 0) wifiWeakSince = currentMillis ? currentMillis : 1;
+      if (currentMillis - wifiWeakSince >= wifiWeakMillis
+          && (wifiRoamPreviousMillis == 0 || currentMillis - wifiRoamPreviousMillis >= wifiRoamPauseMillis)
+          && currentMode == Mode::scan && !selfUpdateRunning()) {
+        Serial.printf("Wi-Fi signal weak (%d dBm) for a while, reconnecting to look for a stronger access point\n", WiFi.RSSI());
+        WiFi.disconnect();
+        WiFi.reconnect();
+        wifiRoamPreviousMillis = currentMillis ? currentMillis : 1;
+        wifiWeakSince = 0;
+      }
+    } else {
+      wifiWeakSince = 0;
     }
 
     // reconnect mqtt if down
