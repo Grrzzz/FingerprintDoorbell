@@ -50,7 +50,7 @@ STATUS = {
     'hostname': 'FingerprintDoorbell', 'version': '2.1 Grrzzz', 'uptime': 3 * 86400 + 5 * 3600 + 1260, 'rssi': -52, 'ssid': 'MyWiFi',
     'ip': '192.168.1.50', 'heap': 218000, 'mode': 'scan', 'sensorConnected': True, 'pairingValid': True, 'mqtt': 'connected',
     'mqttServer': 'mqtt.example.local:1883', 'haDiscovery': True, 'ignoreTouch': False, 'ringEnabled': True, 'fingerCount': len(FINGERS),
-    'storage': {'used': 230, 'total': 630},
+    'storage': {'used': 230, 'total': 630}, 'authEnabled': False,
     'sensor': {'capacity': 200, 'security': 3, 'templates': int(os.environ.get('MOCK_TEMPLATES', 12)), 'packetLen': 128, 'baud': 57600, 'status': 12, 'address': 4294967295},
     'sys': {'chip': 'ESP32', 'rev': 1, 'cores': 2, 'mhz': 240, 'flash': 4194304, 'heapMin': 152000, 'heapBlock': 110000, 'heapTotal': 295000, 'temp': 47.5,
             'sdk': 'v3.3.5', 'build': 'Nov 17 2026 10:00:00', 'mac': 'AA:BB:CC:00:11:22', 'channel': 6, 'gateway': '192.168.1.1',
@@ -64,6 +64,7 @@ SETTINGS = {
     'touchRingActiveColor': 7, 'touchRingActiveSequence': 3, 'scanColor': 7, 'matchColor': 4, 'scanSequence': 1, 'matchSequence': 3,
     'ignoreColor': 6, 'ignoreSequence': 3, 'gongOffColor': 1, 'gongOffSequence': 3, 'ringEnabled': True, 'ringDuration': 275,
     'hostname': 'FingerprintDoorbell', 'ssid': 'MyWiFi', 'wifiPassword': '********', 'staticIp': False, 'ip': '', 'subnet': '', 'gateway': '', 'dns': '', 'txPower': 0, 'modemSleep': False,
+    'webAuthEnabled': False, 'webPassword': '',
 }
 WIFI_SCAN = [
     {'ssid': 'MyWiFi', 'rssi': -52, 'channel': 6, 'authmode': 'WPA2_PSK'},
@@ -74,7 +75,7 @@ WIFI_SCAN = [
     {'ssid': 'Garage <b>IoT</b>', 'rssi': -88, 'channel': 13, 'authmode': 'WPA2_PSK'},
 ]
 # simulated restart and self-update (timestamps of time.time())
-SIM = {'offline_until': 0, 'ota_start': 0, 'ota_kind': ''}
+SIM = {'offline_until': 0, 'ota_start': 0, 'ota_kind': '', 'web_password': '', 'sessions': set()}
 OTA_STEPS = [(2, 'checking', 'Downloading update.zip'), (8, 'filesystem', 'Installing the web interface'), (16, 'firmware', 'Installing the firmware')]
 
 
@@ -133,11 +134,24 @@ class H(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
-    def send(self, code, body, ctype='application/json'):
+    def is_authed(self):
+        if not SIM['web_password']:
+            return True
+        cookie = self.headers.get('Cookie', '')
+        for part in cookie.split(';'):
+            part = part.strip()
+            if part.startswith('fd_session=') and part[11:] in SIM['sessions']:
+                return True
+        return False
+
+    def send(self, code, body, ctype='application/json', headers=None):
         self.send_response(code)
         self.send_header('Content-Type', ctype)
         self.send_header('Cache-Control', 'no-store')
         self.send_header('Content-Length', str(len(body)))
+        if headers:
+            for k, v in headers.items():
+                self.send_header(k, v)
         self.end_headers()
         self.wfile.write(body)
 
@@ -183,7 +197,42 @@ class H(BaseHTTPRequestHandler):
     def do_POST(self):
         n = int(self.headers.get('Content-Length', '0'))
         data = self.rfile.read(n) if n else b''
-        if self.path.split('?')[0] == '/api/update/upload':
+        path = self.path.split('?')[0]
+        if path == '/api/login':
+            q = urllib.parse.parse_qs(data.decode('utf-8', 'replace'))
+            pw = q.get('password', [''])[0]
+            if not SIM['web_password'] or pw == SIM['web_password']:
+                sid = 'mock' + str(int(time.time() * 1000))
+                SIM['sessions'].add(sid)
+                return self.send(200, b'{"ok":true}', 'application/json', {'Set-Cookie': 'fd_session=' + sid + '; Path=/; HttpOnly; SameSite=Lax'})
+            return self.send(401, b'{"error":"Wrong password"}', 'application/json')
+        if path == '/api/logout':
+            SIM['sessions'].clear()
+            return self.send(200, b'{"ok":true}', 'application/json', {'Set-Cookie': 'fd_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax'})
+        if path == '/api/auth/password':
+            if not self.is_authed():
+                return self.send(401, b'{"authRequired":true}', 'application/json')
+            q = urllib.parse.parse_qs(data.decode('utf-8', 'replace'))
+            en = q.get('enabled', ['0'])[0] == '1'
+            pw = q.get('password', [''])[0]
+            if not en:
+                SIM['web_password'] = ''
+                SIM['sessions'].clear()
+                SETTINGS['webAuthEnabled'] = False; SETTINGS['webPassword'] = ''; STATUS['authEnabled'] = False
+                return self.send(200, b'{"ok":true,"authEnabled":false}', 'application/json', {'Set-Cookie': 'fd_session=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax'})
+            if pw != '********':
+                if not pw:
+                    return self.send(400, b'{"error":"password required"}', 'application/json')
+                SIM['web_password'] = pw
+            elif not SIM['web_password']:
+                return self.send(400, b'{"error":"password required"}', 'application/json')
+            sid = 'mock' + str(int(time.time() * 1000))
+            SIM['sessions'] = {sid}
+            SETTINGS['webAuthEnabled'] = True; SETTINGS['webPassword'] = '********'; STATUS['authEnabled'] = True
+            return self.send(200, b'{"ok":true,"authEnabled":true}', 'application/json', {'Set-Cookie': 'fd_session=' + sid + '; Path=/; HttpOnly; SameSite=Lax'})
+        if path == '/api/update/upload':
+            if not self.is_authed():
+                return self.send(401, b'{"authRequired":true}', 'application/json')
             ok = b'filename=' in data[:400] and (b'.zip' in data[:400] or b'.bin' in data[:400])
             if ok:
                 time.sleep(3)  # the device installs before it answers
@@ -197,9 +246,14 @@ class H(BaseHTTPRequestHandler):
         if path == '/':
             return self.send(200, page(u.query), 'text/html')
         if path == '/events':
+            if not self.is_authed():
+                return self.send(401, b'{"authRequired":true}', 'application/json')
             return self.send(204, b'')
         if offline() and path.startswith('/api/'):
             return self.send(503, b'restarting', 'text/plain')
+        if path.startswith('/api/') or path in ('/reboot', '/pairing', '/deleteAllFingerprints', '/factoryReset', '/settings', '/network', '/ring', '/editFingerprints', '/enroll'):
+            if not self.is_authed():
+                return self.send(401, b'{"authRequired":true}', 'application/json')
         if path == '/api/status':
             STATUS['version'] = VERSION
             STATUS['update'] = ota_status()

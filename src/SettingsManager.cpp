@@ -46,6 +46,7 @@ bool SettingsManager::loadAppSettings() {
         appSettings.gongOffSequence = preferences.getShort("gongSeq", 3);
         appSettings.haDiscovery = preferences.getBool("haDiscovery", true);
         appSettings.haDiscoveryPrefix = preferences.getString("haPrefix", String("homeassistant"));
+        appSettings.webPassword = preferences.getString("webPassword", String(""));
         preferences.end();
         return true;
     } else {
@@ -106,6 +107,7 @@ void SettingsManager::saveAppSettings() {
     preferences.putShort("gongSeq", appSettings.gongOffSequence);
     preferences.putBool("haDiscovery", appSettings.haDiscovery);
     preferences.putString("haPrefix", appSettings.haDiscoveryPrefix);
+    preferences.putString("webPassword", appSettings.webPassword);
     preferences.end();
 }
 

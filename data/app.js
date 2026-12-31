@@ -13,6 +13,39 @@
   var fingers = [];     // /api/fingerprints
   var logLines = [];    // oldest first
   var enroll = null;    // running enrollment {iterations, logBefore}
+  var loggedOut = false;
+  var es = null;
+
+  // ---------- authentication ----------
+  function showLogin(msg) {
+    if (es) { es.close(); es = null; }
+    loggedOut = true;
+    $('app').hidden = true;
+    $('savebar').hidden = true;
+    $('loginScreen').hidden = false;
+    $('loginPassword').value = '';
+    var err = $('loginError');
+    err.textContent = msg || '';
+    err.hidden = !msg;
+    $('loginPassword').focus();
+  }
+
+  function connectEvents() {
+    if (es || !window.EventSource) return;
+    es = new EventSource('/events');
+    es.addEventListener('message', function (e) { setLog(e.data.split('<br>').filter(function (l) { return l; })); });
+    es.addEventListener('fingerlist', function (e) { try { fingers = normalizeFingers(JSON.parse(e.data)); renderFingers(); } catch (x) { /* ignore */ } });
+  }
+
+  function handleAuthStatus(r) {
+    if (r.status === 401) {
+      showLogin(st ? 'Session expired. Please sign in again.' : '');
+      var err = new Error('Authentication required');
+      err.auth = true;
+      throw err;
+    }
+    return r;
+  }
 
   // ---------- helpers ----------
   function el(tag, cls, text) {
@@ -28,7 +61,7 @@
   }
 
   function getJson(url) {
-    return fetch(tok(url), { cache: 'no-store' }).then(function (r) {
+    return fetch(tok(url), { cache: 'no-store' }).then(handleAuthStatus).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
       return r.json();
     });
@@ -36,7 +69,7 @@
 
   // actions of the device answer with a redirect to the web interface, we only care that the request was sent
   function action(url) {
-    return fetch(tok(url), { cache: 'no-store' }).then(function (r) {
+    return fetch(tok(url), { cache: 'no-store' }).then(handleAuthStatus).then(function (r) {
       if (!r.ok) throw new Error('HTTP ' + r.status);
     });
   }
@@ -50,7 +83,7 @@
     toastTimer = setTimeout(function () { t.className = ''; }, 2400);
   }
 
-  function fail(e) { toast('Request failed: ' + e.message, true); }
+  function fail(e) { if (e && e.auth) return; toast('Request failed: ' + e.message, true); }
 
   // MQTT switched off or without broker: shown as inactive, not as an error
   function mqttOff() { return st.mqtt === 'disabled' || st.mqtt === 'unconfigured'; }
@@ -522,6 +555,7 @@
     $('sysVersion2').textContent = st.version;
     $('updSensor').textContent = st.sensorConnected ? 'Connected' : 'Not found';
     $('footVersion').textContent = (/^\d/.test(String(st.version)) ? 'v' : '') + String(st.version).replace(/^v/i, '');
+    $('btnLogout').hidden = !st.authEnabled;
 
     var title, cls, busy = false;
     if (!st.sensorConnected) { title = 'Sensor not found'; cls = 'state-bad'; }
@@ -1249,7 +1283,8 @@
   var FIELDS = [['mqttEnabled', 'c'], ['mqttServer', 'v'], ['mqttAuth', 'd'], ['mqttUsername', 'v'], ['mqttPassword', 'v'], ['mqttRootTopic', 'v'],
     ['ntpServer', 'v'], ['timezone', 'v'], ['haDiscovery', 'c'], ['haDiscoveryPrefix', 'v']];
   var NET_FIELDS = [['hostname', 'v'], ['ssid', 'v'], ['wifiPassword', 'v'], ['networkConfig', 'd'], ['ip', 'v'], ['subnet', 'v'], ['gateway', 'v'], ['dns', 'v'], ['txMode', 'd'], ['txPower', 'v'], ['txSleep', 'd']];
-  var SWITCHES = ['mqttEnabled', 'haDiscovery'];
+  var WEB_AUTH_FIELDS = [['webAuthEnabled', 'c'], ['webPassword', 'v']];
+  var SWITCHES = ['mqttEnabled', 'haDiscovery', 'webAuthEnabled'];
 
   function savedValue(id) {
     if (id === 'mqttAuth') return cfg.mqttUsername ? '1' : '0';
@@ -1277,6 +1312,7 @@
   function fillForm() {
     fillFields(FIELDS);
     fillFields(NET_FIELDS);
+    fillFields(WEB_AUTH_FIELDS);
     showTx();
     if (tzCombo) tzCombo.sync();
     syncSwitchText();
@@ -1292,7 +1328,8 @@
       auth: $('mqttAuth').value === '1',
       ha: $('haDiscovery').checked,
       'static': $('networkConfig').value === '1',
-      adv: $('txMode').value === '1'
+      adv: $('txMode').value === '1',
+      webauth: $('webAuthEnabled').checked
     };
     Array.prototype.forEach.call(document.querySelectorAll('#view-system-setup [data-show]'), function (row) {
       row.hidden = !row.getAttribute('data-show').split(' ').every(function (c) { return cond[c]; });
@@ -1495,6 +1532,7 @@
   }
   function networkDirty() { return fieldsDirty(NET_FIELDS); }
   function settingsDirty() { return fieldsDirty(FIELDS) || networkDirty(); }
+  function webAuthDirty() { return fieldsDirty(WEB_AUTH_FIELDS); }
 
   // the slider moves in steps of 25 ms, a stored value in between would look changed without the user touching it
   var ringTouched = false;
@@ -1507,7 +1545,7 @@
     return !isNaN(d) && d !== cfg.ringDuration;
   }
 
-  function formDirty() { return settingsDirty() || ringDirty(); }
+  function formDirty() { return settingsDirty() || ringDirty() || webAuthDirty(); }
 
   // one save bar for Connectivity and System: changes that need a restart say so, the ring duration applies immediately
   function updateSaveBar(view) {
@@ -1524,9 +1562,11 @@
   }
 
   function saveAll() {
-    var sd = settingsDirty(), rd = ringDirty();
+    var sd = settingsDirty(), rd = ringDirty(), wd = webAuthDirty();
     var d = parseInt($('ringDuration').value, 10);
     if (rd && !(d >= 50 && d <= 5000)) { toast('Duration must be 50-5000 ms', true); return; }
+    var webOn = $('webAuthEnabled').checked, webPw = $('webPassword').value;
+    if (wd && webOn && !webPw) { toast('Password is required to enable protection', true); return; }
     var mqttOn = $('mqttEnabled').checked, basic = $('mqttAuth').value === '1', staticIp = $('networkConfig').value === '1';
     if (sd && mqttOn && (!$('mqttServer').value.trim() || !$('mqttRootTopic').value.trim())) { toast('URI and main topic are required', true); return; }
     if (sd && mqttOn && basic && !$('mqttUsername').value.trim()) { toast('Username is required for basic authentication', true); return; }
@@ -1535,8 +1575,16 @@
     if (nd && staticIp && !(validIp($('ip').value) && validIp($('subnet').value) && validIp($('gateway').value) && ($('dns').value === '' || validIp($('dns').value)))) {
       toast('Enter valid IP addresses', true); return;
     }
-    var ringSaved = rd ? action('/ring?btnSaveRing=1&ringDuration=' + d + (st && st.ringEnabled ? '&ringEnabled=on' : '')) : Promise.resolve();
-    ringSaved.then(function () {
+    var authSaved = wd ? fetch(tok('/api/auth/password'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: 'enabled=' + (webOn ? '1' : '0') + '&password=' + encodeURIComponent(webOn ? webPw : '')
+    }).then(handleAuthStatus).then(function (r) {
+      if (!r.ok) return r.json().catch(function () { return {}; }).then(function (j) { throw new Error(j.error || 'HTTP ' + r.status); });
+    }) : Promise.resolve();
+    authSaved.then(function () {
+      return rd ? action('/ring?btnSaveRing=1&ringDuration=' + d + (st && st.ringEnabled ? '&ringEnabled=on' : '')) : Promise.resolve();
+    }).then(function () {
       if (!sd) {
         toast('Saved');
         return Promise.all([getJson('/api/settings').then(function (c) { cfg = c; fillForm(); setRing(cfg.ringDuration); renderLed(); }), loadStatus()]);
@@ -1578,7 +1626,7 @@
     $('overlay').hidden = false;
     if (noReload) { $('ovText').textContent = 'Connect to the Wi-Fi "FingerprintDoorbell-Config" to set up the device again.'; return; }
     setTimeout(function wait() {
-      fetch('/api/status', { cache: 'no-store' }).then(function (r) { if (r.ok) location.reload(); else setTimeout(wait, 1500); }).catch(function () { setTimeout(wait, 1500); });
+      fetch('/api/status', { cache: 'no-store' }).then(function (r) { if (r.ok || r.status === 401) location.reload(); else setTimeout(wait, 1500); }).catch(function () { setTimeout(wait, 1500); });
     }, 5000);
   }
 
@@ -1655,7 +1703,7 @@
     Array.prototype.forEach.call(document.querySelectorAll('#cfgNav button'), function (b) {
       b.onclick = function () { location.hash = '#system/setup/' + b.getAttribute('data-section'); };
     });
-    FIELDS.concat(NET_FIELDS).forEach(function (f) {
+    FIELDS.concat(NET_FIELDS, WEB_AUTH_FIELDS).forEach(function (f) {
       var ev = f[1] === 'v' ? 'input' : 'change';
       $(f[0]).addEventListener(ev, function () { syncSwitchText(); applyVisibility(); updateTopicHint(); updateSaveBar(); });
     });
@@ -1666,13 +1714,48 @@
     $('ringDuration').addEventListener('input', function () { ringTouched = true; showRing(); updateSaveBar(); });
     $('btnDiscard').onclick = function () { fillForm(); setRing(cfg.ringDuration); updateSaveBar(); };
     $('btnSaveAll').onclick = saveAll;
-    ['btnShowPw', 'btnShowWifiPw'].forEach(function (id) {
+    ['btnShowPw', 'btnShowWifiPw', 'btnShowWebPw', 'btnShowLoginPw'].forEach(function (id) {
       $(id).onclick = function () {
         var pw = this.previousElementSibling;
         pw.type = pw.type === 'password' ? 'text' : 'password';
         this.textContent = pw.type === 'password' ? 'Show' : 'Hide';
       };
     });
+
+    $('loginForm').onsubmit = function (e) {
+      e.preventDefault();
+      var pw = $('loginPassword').value;
+      var err = $('loginError');
+      err.hidden = true;
+      $('btnLogin').disabled = true;
+      fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body: 'password=' + encodeURIComponent(pw)
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (j) { return { ok: r.ok, data: j }; });
+      }).then(function (res) {
+        $('btnLogin').disabled = false;
+        if (!res.ok) {
+          err.textContent = (res.data && res.data.error) || 'Wrong password';
+          err.hidden = false;
+          $('loginPassword').select();
+          return;
+        }
+        loadAppData();
+      }).catch(function () {
+        $('btnLogin').disabled = false;
+        err.textContent = 'Device not reachable';
+        err.hidden = false;
+      });
+    };
+
+    $('btnLogout').onclick = function () {
+      fetch('/api/logout', { method: 'POST' }).catch(function () {}).then(function () {
+        st = null;
+        showLogin('');
+      });
+    };
 
     $('btnPair').onclick = function () {
       confirmDialog('Pair a new sensor?', 'Use this after replacing the fingerprint sensor. Only do this if you trust the sensor.', 'Pair', function () {
@@ -1695,19 +1778,24 @@
       });
     };
 
-    // server sent events: instant log messages and fingerlist updates
-    if (window.EventSource) {
-      var es = new EventSource('/events');
-      es.addEventListener('message', function (e) { setLog(e.data.split('<br>').filter(function (l) { return l; })); });
-      es.addEventListener('fingerlist', function (e) { try { fingers = normalizeFingers(JSON.parse(e.data)); renderFingers(); } catch (x) { /* ignore */ } });
+    function loadAppData() {
+      Promise.all([getJson('/api/settings'), getJson('/api/fingerprints'), getJson('/api/status')]).then(function (r) {
+        loggedOut = false;
+        $('loginScreen').hidden = true;
+        $('app').hidden = false;
+        cfg = r[0]; fingers = normalizeFingers(r[1]); st = r[2];
+        fillForm(); renderLed(); renderFingers(); renderStatus(); route();
+        connectEvents();
+      }).catch(function (e) {
+        if (e && e.auth) return;
+        route();
+        fail(new Error('device not reachable'));
+      });
     }
 
-    Promise.all([getJson('/api/settings'), getJson('/api/fingerprints'), getJson('/api/status')]).then(function (r) {
-      cfg = r[0]; fingers = normalizeFingers(r[1]); st = r[2];
-      fillForm(); renderLed(); renderFingers(); renderStatus(); route();
-    }).catch(function () { route(); fail(new Error('device not reachable')); });
+    loadAppData();
 
-    setInterval(function () { if (!document.hidden) loadStatus(); }, 4000);
+    setInterval(function () { if (!document.hidden && !loggedOut) loadStatus(); }, 4000);
   }
 
   init();
